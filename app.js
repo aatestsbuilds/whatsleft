@@ -29,6 +29,9 @@ const phone = window.AndroidApp || null, pc = window.chrome && window.chrome.web
 const apple = !phone && !pc && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
+// Copies opened from anywhere else, such as while testing, are not counted.
+const kind = phone ? 'android' : pc ? 'windows' : location.hostname !== 'aatestsbuilds.github.io' ? '' : apple ? 'iphone' : 'web';
+
 let state = null, view = 'home', step = 'welcome', sub = 'overview', filter = 'all', find = '', soonOnly = true, usePassword = false, resetting = false, spare = null, askedGoogle = false, updateTo = '', ym = null, toastTimer, formSave = null;
 // The countries in use: one or two. With one, its own screen is the first screen and nothing is converted.
 const places = () => state.places.list, solo = () => places().length === 1, root = () => solo() ? places()[0] : 'home';
@@ -60,7 +63,7 @@ function countriesForm() {
 // Data saved before the password was added. It is encrypted and removed as soon as a password is chosen.
 function oldData() { try { const t = localStorage.getItem(KEY); return t ? Core.clean(JSON.parse(t)) : null; } catch (e) { return null; } }
 const save = () => Vault.save(state).catch(() => toast('Could not save the last change. This device may be out of storage.'));
-function opened(s) { Sync.opened(); askedGoogle = false; sessionStorage.removeItem(RESET); state = Core.settle(s); shown = days(); used = Date.now(); render(); schedule(); tick(); getRate(); Sync.soon(0); Groups.all().then(window.appGroups); }
+function opened(s) { Sync.opened(); askedGoogle = false; sessionStorage.removeItem(RESET); state = Core.settle(s); shown = days(); used = Date.now(); render(); schedule(); tick(); getRate(); Sync.soon(0); Groups.all().then(window.appGroups); Count.send(kind); }
 function lock() {
   if (!state || !Vault.exists) return;
   answer(false); $('#ask').innerHTML = ''; tipBox.hidden = true; tipBox.textContent = ''; find = ''; usePassword = false; resetting = false;
@@ -302,7 +305,8 @@ const screens = {
     ${securityCard()}${syncCard()}
     <section class="card"><h2>Backup</h2><p class="soft">An encrypted file with all your accounts, cards, bills and loans. Opening it on another device can combine the two.</p>
       <div class="pair"><button class="btn main" data-act="export">Save backup</button><button class="btn" data-act="import">Open backup</button></div></section>
-    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.3${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
+    <section class="card"><h2>Anonymous count</h2><p class="soft">${Count.on ? 'Once a month this device adds 1 to the total of devices using the app. No name, email, amount or ID is sent.' : 'Off. This device is not counted.'}</p><button class="btn wide" data-act="count">${Count.on ? 'Turn off' : 'Turn on'}</button></section>
+    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.4${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
   }
 };
 const secretField = (label, name, auto) => `<label>${label}<input type="password" name="${name}" autocomplete="${auto}" maxlength="200"></label>`;
@@ -741,6 +745,7 @@ const actions = {
   ...groupActions,
   go, close: closeSheet, ask: (v) => answer(v === 'yes'), notify: askNotify, rate: () => getRate(true), join: joinForm, lock, password: passwordForm, touch: () => phone.bioUnlock(),
   finger: async () => { if (phone.bioHas()) { phone.bioForget(); render(); } else phone.bioSave(await Vault.secret()); },
+  count: () => { const y = scrollY; Count.set(!Count.on); Count.send(kind); render(); scrollTo(0, y); toast(Count.on ? 'Anonymous count is on' : 'Anonymous count is off'); },
   countries: countriesForm, begin: () => { step = 'password'; render(); $('#main select').focus(); }, welcome: () => { step = 'welcome'; render(); },
   forgot: forgotForm, update: async () => { if (state) await Vault.saved().catch(() => {}); if (pc) pc.postMessage(JSON.stringify({ kind: 'update' })); else if (phone) phone.updateNow(); }, 'update-look': () => { toast('Checking'); if (pc) pc.postMessage(JSON.stringify({ kind: 'look' })); else phone.updateLook(); },
   'google-reset': googleReset, 'google-switch': googleSwitch, 'reset-password': startReset, pin: pinForm, 'no-pin': () => { localStorage.setItem(NOPIN, '1'); render(); toast('You can set one later in Settings'); },

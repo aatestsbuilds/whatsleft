@@ -11,7 +11,7 @@ body { font: 1rem/1.6 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; p
 </head>
 <body>
 <h1>What's Left: privacy</h1>
-<p>What's Left is a personal budget app. The people who make it cannot read anything you enter and do not sell it. It has no ads and no tracking.</p>
+<p>What's Left is a personal budget app. The people who make it cannot read anything you enter and do not sell it. It has no ads and does not track you. It only keeps an anonymous count of how many devices use it.</p>
 <h2>What you enter</h2>
 <p>Your balances, cards, bills, loans and spending are encrypted with your password and stored on your own device. Your password is never sent anywhere, and nobody can look it up. If you set a 4-digit PIN, it works on that device only and is never sent anywhere.</p>
 <h2>If you sign in with Google</h2>
@@ -21,6 +21,8 @@ body { font: 1rem/1.6 system-ui, sans-serif; max-width: 40rem; margin: 0 auto; p
 <h2>If you use groups</h2>
 <p>Groups are optional. A group's name, its people's names, expenses and payments are encrypted on your device before they are sent, and are stored in a Google Firebase database run by the maker of this app. The key travels only in the invite link, so the maker and Google cannot read them. They can see that a group exists, random member numbers, how many entries it has, their size, when they were made, and, like any online service, your internet address. Each group uses a new random sign-in with no name, email or phone number.</p>
 <p>Everyone in a group, and anyone who gets its invite link, can see everything in that group. Your accounts, cards, bills and balances are never sent to a group. The person who made a group can delete it for everyone in Groups, People. If you leave, your name and expenses stay for the others.</p>
+<h2>Anonymous count</h2>
+<p>Once a month, when you open the app, your device adds 1 to a total for its type: iPhone, Android, Windows or web. The first time, it also adds 1 to an all-time total. Only these totals are stored, in the same Google Firebase database as groups. No name, email, amount, ID or anything you enter is sent, so the maker cannot tell who was counted. Like any online service, Google can see your internet address when this is sent. You can turn it off for each device in Settings, Anonymous count.</p>
 <h2>Other services</h2>
 <p>If you use two countries, the app gets the exchange rate from Coinbase or ExchangeRate-API. Nothing you enter is sent to them. The Android and Windows apps ask GitHub whether there is a new version and download it from there. The web version is hosted by GitHub Pages. Like any website, these services can see your internet address.</p>
 <h2>Calendar and backups</h2>
