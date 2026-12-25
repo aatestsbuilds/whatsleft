@@ -3,7 +3,143 @@
 (function (root) {
   'use strict';
   const REPEATS = { monthly: 1, quarterly: 3, yearly: 12, weekly: 0, once: 0 };
-  const PLACES = { US: { name: 'United States', short: 'US', currency: 'USD', tz: 'America/Chicago' }, IN: { name: 'India', short: 'India', currency: 'INR', tz: 'Asia/Kolkata' } };
+  // Code, name, currency, usual time zone. A code already in use must never be removed: people's records carry it.
+  const PLACES = Object.fromEntries(`US,United States,USD,America/Chicago
+IN,India,INR,Asia/Kolkata
+AF,Afghanistan,AFN,Asia/Kabul
+AL,Albania,ALL,Europe/Tirane
+DZ,Algeria,DZD,Africa/Algiers
+AO,Angola,AOA,Africa/Luanda
+AR,Argentina,ARS,America/Argentina/Buenos_Aires
+AM,Armenia,AMD,Asia/Yerevan
+AU,Australia,AUD,Australia/Sydney
+AT,Austria,EUR,Europe/Vienna
+AZ,Azerbaijan,AZN,Asia/Baku
+BS,Bahamas,BSD,America/Nassau
+BH,Bahrain,BHD,Asia/Bahrain
+BD,Bangladesh,BDT,Asia/Dhaka
+BB,Barbados,BBD,America/Barbados
+BY,Belarus,BYN,Europe/Minsk
+BE,Belgium,EUR,Europe/Brussels
+BZ,Belize,BZD,America/Belize
+BT,Bhutan,BTN,Asia/Thimphu
+BO,Bolivia,BOB,America/La_Paz
+BA,Bosnia and Herzegovina,BAM,Europe/Sarajevo
+BW,Botswana,BWP,Africa/Gaborone
+BR,Brazil,BRL,America/Sao_Paulo
+BN,Brunei,BND,Asia/Brunei
+KH,Cambodia,KHR,Asia/Phnom_Penh
+CM,Cameroon,XAF,Africa/Douala
+CA,Canada,CAD,America/Toronto
+CL,Chile,CLP,America/Santiago
+CN,China,CNY,Asia/Shanghai
+CO,Colombia,COP,America/Bogota
+CR,Costa Rica,CRC,America/Costa_Rica
+CI,Côte d’Ivoire,XOF,Africa/Abidjan
+HR,Croatia,EUR,Europe/Zagreb
+CY,Cyprus,EUR,Asia/Nicosia
+CZ,Czechia,CZK,Europe/Prague
+DK,Denmark,DKK,Europe/Copenhagen
+DO,Dominican Republic,DOP,America/Santo_Domingo
+EC,Ecuador,USD,America/Guayaquil
+EG,Egypt,EGP,Africa/Cairo
+SV,El Salvador,USD,America/El_Salvador
+EE,Estonia,EUR,Europe/Tallinn
+ET,Ethiopia,ETB,Africa/Addis_Ababa
+FJ,Fiji,FJD,Pacific/Fiji
+FI,Finland,EUR,Europe/Helsinki
+FR,France,EUR,Europe/Paris
+GE,Georgia,GEL,Asia/Tbilisi
+DE,Germany,EUR,Europe/Berlin
+GH,Ghana,GHS,Africa/Accra
+GR,Greece,EUR,Europe/Athens
+GT,Guatemala,GTQ,America/Guatemala
+GY,Guyana,GYD,America/Guyana
+HN,Honduras,HNL,America/Tegucigalpa
+HK,Hong Kong,HKD,Asia/Hong_Kong
+HU,Hungary,HUF,Europe/Budapest
+IS,Iceland,ISK,Atlantic/Reykjavik
+ID,Indonesia,IDR,Asia/Jakarta
+IQ,Iraq,IQD,Asia/Baghdad
+IE,Ireland,EUR,Europe/Dublin
+IL,Israel,ILS,Asia/Jerusalem
+IT,Italy,EUR,Europe/Rome
+JM,Jamaica,JMD,America/Jamaica
+JP,Japan,JPY,Asia/Tokyo
+JO,Jordan,JOD,Asia/Amman
+KZ,Kazakhstan,KZT,Asia/Almaty
+KE,Kenya,KES,Africa/Nairobi
+KW,Kuwait,KWD,Asia/Kuwait
+KG,Kyrgyzstan,KGS,Asia/Bishkek
+LA,Laos,LAK,Asia/Vientiane
+LV,Latvia,EUR,Europe/Riga
+LB,Lebanon,LBP,Asia/Beirut
+LT,Lithuania,EUR,Europe/Vilnius
+LU,Luxembourg,EUR,Europe/Luxembourg
+MO,Macau,MOP,Asia/Macau
+MG,Madagascar,MGA,Indian/Antananarivo
+MW,Malawi,MWK,Africa/Blantyre
+MY,Malaysia,MYR,Asia/Kuala_Lumpur
+MV,Maldives,MVR,Indian/Maldives
+MT,Malta,EUR,Europe/Malta
+MU,Mauritius,MUR,Indian/Mauritius
+MX,Mexico,MXN,America/Mexico_City
+MD,Moldova,MDL,Europe/Chisinau
+MN,Mongolia,MNT,Asia/Ulaanbaatar
+MA,Morocco,MAD,Africa/Casablanca
+MZ,Mozambique,MZN,Africa/Maputo
+MM,Myanmar,MMK,Asia/Yangon
+NA,Namibia,NAD,Africa/Windhoek
+NP,Nepal,NPR,Asia/Kathmandu
+NL,Netherlands,EUR,Europe/Amsterdam
+NZ,New Zealand,NZD,Pacific/Auckland
+NI,Nicaragua,NIO,America/Managua
+NG,Nigeria,NGN,Africa/Lagos
+MK,North Macedonia,MKD,Europe/Skopje
+NO,Norway,NOK,Europe/Oslo
+OM,Oman,OMR,Asia/Muscat
+PK,Pakistan,PKR,Asia/Karachi
+PA,Panama,PAB,America/Panama
+PG,Papua New Guinea,PGK,Pacific/Port_Moresby
+PY,Paraguay,PYG,America/Asuncion
+PE,Peru,PEN,America/Lima
+PH,Philippines,PHP,Asia/Manila
+PL,Poland,PLN,Europe/Warsaw
+PT,Portugal,EUR,Europe/Lisbon
+PR,Puerto Rico,USD,America/Puerto_Rico
+QA,Qatar,QAR,Asia/Qatar
+RO,Romania,RON,Europe/Bucharest
+RU,Russia,RUB,Europe/Moscow
+RW,Rwanda,RWF,Africa/Kigali
+SA,Saudi Arabia,SAR,Asia/Riyadh
+SN,Senegal,XOF,Africa/Dakar
+RS,Serbia,RSD,Europe/Belgrade
+SC,Seychelles,SCR,Indian/Mahe
+SG,Singapore,SGD,Asia/Singapore
+SK,Slovakia,EUR,Europe/Bratislava
+SI,Slovenia,EUR,Europe/Ljubljana
+ZA,South Africa,ZAR,Africa/Johannesburg
+KR,South Korea,KRW,Asia/Seoul
+ES,Spain,EUR,Europe/Madrid
+LK,Sri Lanka,LKR,Asia/Colombo
+SE,Sweden,SEK,Europe/Stockholm
+CH,Switzerland,CHF,Europe/Zurich
+TW,Taiwan,TWD,Asia/Taipei
+TJ,Tajikistan,TJS,Asia/Dushanbe
+TZ,Tanzania,TZS,Africa/Dar_es_Salaam
+TH,Thailand,THB,Asia/Bangkok
+TT,Trinidad and Tobago,TTD,America/Port_of_Spain
+TN,Tunisia,TND,Africa/Tunis
+TR,Türkiye,TRY,Europe/Istanbul
+UG,Uganda,UGX,Africa/Kampala
+UA,Ukraine,UAH,Europe/Kiev
+AE,United Arab Emirates,AED,Asia/Dubai
+GB,United Kingdom,GBP,Europe/London
+UY,Uruguay,UYU,America/Montevideo
+UZ,Uzbekistan,UZS,Asia/Tashkent
+VN,Vietnam,VND,Asia/Ho_Chi_Minh
+ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currency, tz] = l.split(','); return [code, { name, short: { US: 'US', GB: 'UK', AE: 'UAE' }[code] || name, currency, tz }]; }));
+  const isPlace = (v) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(PLACES, v);
   const LISTS = ['tx', 'bills', 'cards', 'debts', 'banks', 'holds'];
   const REMIND = [30, 20, 10, 7, 5, 3, 1, 0];
   const MAX = 1e13;
@@ -47,16 +183,20 @@
     return Math.abs(v) <= MAX ? v : null;
   }
 
-  /* State: flat lists whose records carry `place` ('US' or 'IN') and `at` (when last changed, for combining devices).
+  /* State: flat lists whose records carry `place` (a code from PLACES) and `at` (when last changed, for combining devices).
      tx.type: income | expense | have (money already owned, not income) | move (between own accounts) |
      out (card or loan payment, or held money given back; not a spend) | in (loan money received, not income).
      A tx with cardId and type expense was bought on that card, so no account moves.
      Otherwise it belongs to account `bankId`, or to the country's main account when that is missing.
+     `places.list` holds the one or two countries in use. Records of any other country stay in the data, unseen, until it is chosen again.
      Money in `holds` sits in an account but is not the user's to spend, so no total includes it. */
   const main = (place) => 'bank-' + place, cash = (place) => 'cash-' + place;
   const builtIn = (place) => [{ id: main(place), place, at: 0, name: 'Bank account', kind: 'bank', opening: 0 }, { id: cash(place), place, at: 0, name: 'Cash', kind: 'cash', opening: 0 }];
   const pref = (tz) => ({ horizon: '30', tz, remindAt: '09:00', budget: 0, at: 0 });
-  const blank = () => ({ version: 3, tx: [], bills: [], cards: [], debts: [], banks: [...builtIn('US'), ...builtIn('IN')], holds: [], prefs: { US: pref(PLACES.US.tz), IN: pref(PLACES.IN.tz) }, gone: {} });
+  // Gives each of these countries its settings and its two accounts, if it has none yet.
+  const ensure = (s, list) => { list.forEach((p) => { if (!s.prefs[p]) s.prefs[p] = pref(PLACES[p].tz); builtIn(p).forEach((b) => { if (!s.banks.some((x) => x.id === b.id)) s.banks.push(b); }); }); return s; };
+  const blank = (list = ['US', 'IN']) => ensure({ version: 4, places: { list: [...list], at: 0 }, tx: [], bills: [], cards: [], debts: [], banks: [], holds: [], prefs: {}, gone: {} }, list);
+  const choose = (s, list) => { s.places.list = [...new Set(list)].filter(isPlace).slice(0, 2); return ensure(s, s.places.list); };
   const now = (s, place, ms) => todayIn(s.prefs[place].tz, ms);
   const byId = (s, list, id) => s[list].find((x) => x.id === id);
 
@@ -120,14 +260,15 @@
     return { today, until, have: h, bank: have(s, place, 'bank'), cash: have(s, place, 'cash'), held: held(s, place), bills, cards, debts, owed, left: h - owed, later, cardsLater, items, overdue: items.filter((i) => i.overdue).length };
   }
 
-  /* The only place the two countries meet: a read-only total for the Home screen, always for the next 30 days.
-     r is rupees per dollar; without it there is no combined total. */
+  /* The only place two countries meet: a read-only total for the Home screen, always for the next 30 days.
+     r is how much of the second currency one unit of the first buys; without it there is no combined total.
+     `all` holds each total twice: in the first country's currency and in the second's. */
   function totals(s, r, ms) {
-    const US = summary(s, 'US', ms, '30'), IN = summary(s, 'IN', ms, '30');
-    const both = (k) => ({ usd: US[k] + Math.round(IN[k] / r), inr: IN[k] + Math.round(US[k] * r) });
-    if (!r) return { US, IN, all: null };
+    const [A, B] = s.places.list, of = Object.fromEntries(s.places.list.map((p) => [p, summary(s, p, ms, '30')]));
+    if (!B || !r) return { of, all: null };
+    const both = (k) => ({ [A]: of[A][k] + Math.round(of[B][k] / r), [B]: of[B][k] + Math.round(of[A][k] * r) });
     const have = both('have'), owed = both('owed');
-    return { US, IN, all: { have, owed, left: { usd: have.usd - owed.usd, inr: have.inr - owed.inr } } };
+    return { of, all: { have, owed, left: { [A]: have[A] - owed[A], [B]: have[B] - owed[B] } } };
   }
 
   function month(s, place, ym) {
@@ -221,7 +362,7 @@
         if (at > ms) out.push({ key: `${x.id}|${due}|${n}`, at, place: x.place, name, amount, due, days: n });
       });
     };
-    ['US', 'IN'].forEach((place) => {
+    s.places.list.forEach((place) => {
       const end = addDays(now(s, place, ms), 400);
       s.bills.filter((b) => b.place === place).forEach((b) => occurrences(b, end).forEach((d) => add(b, b.name, b.amount, d)));
       s.cards.filter((c) => c.place === place).forEach((c) => { for (let d = c.due, i = 0; i < 12; i++, d = nextCardDue(c, d)) if (i || cardNow(s, c) > 0 || cardOwed(s, c) <= 0) add(c, c.name, i ? 0 : cardNow(s, c), d); });
@@ -238,7 +379,8 @@
       after[l].forEach((x) => { const o = old.get(x.id); if (!o || bare(o) !== bare(x)) x.at = Math.max(ms, (o ? o.at : 0) + 1, (after.gone[x.id] || 0) + 1); delete after.gone[x.id]; old.delete(x.id); });
       old.forEach((o) => { after.gone[o.id] = Math.max(ms, o.at + 1); });
     });
-    ['US', 'IN'].forEach((p) => { if (!before || bare(before.prefs[p]) !== bare(after.prefs[p])) after.prefs[p].at = Math.max(ms, after.prefs[p].at + 1); });
+    Object.keys(after.prefs).forEach((p) => { if (!before || !before.prefs[p] || bare(before.prefs[p]) !== bare(after.prefs[p])) after.prefs[p].at = Math.max(ms, after.prefs[p].at + 1); });
+    if (!before || String(before.places.list) !== String(after.places.list)) after.places.at = Math.max(ms, after.places.at + 1);
     return after;
   }
   // Takes back only what one change did, so anything that arrived from another device since then stays.
@@ -251,14 +393,21 @@
         if (i >= 0) { if (was) s[l][i] = { ...was }; else s[l].splice(i, 1); } else if (was) s[l].push({ ...was });
       });
     });
-    ['US', 'IN'].forEach((p) => {
+    if (String(before.places.list) !== String(after.places.list)) s.places.list = [...before.places.list];
+    Object.keys(after.prefs).filter((p) => before.prefs[p] && s.prefs[p]).forEach((p) => {
       ['horizon', 'tz', 'remindAt', 'budget'].forEach((k) => { if (before.prefs[p][k] !== after.prefs[p][k]) s.prefs[p][k] = before.prefs[p][k]; });
     });
+    ensure(s, s.places.list);
   }
   // First sync of a device: balances already in Drive beat the ones typed in while setting this device up.
   function join(mine, remote) {
-    const s = JSON.parse(JSON.stringify(mine));
-    ['US', 'IN'].forEach((p) => {
+    const s = JSON.parse(JSON.stringify(mine)), uses = (q, p) => LISTS.some((l) => q[l].some((x) => x.place === p && (l !== 'banks' || x.opening)));
+    // The countries chosen before win too, plus one already used here if there is room for it.
+    if (remote.places.at || remote.places.list.some((p) => uses(remote, p))) {
+      const more = mine.places.list.filter((p) => uses(mine, p) && !remote.places.list.includes(p));
+      choose(s, [...remote.places.list, ...more]); s.places.at = s.places.list.length > remote.places.list.length ? remote.places.at + 1 : remote.places.at;
+    }
+    Object.keys(s.prefs).filter((p) => remote.prefs[p]).forEach((p) => {
       const used = remote.tx.some((t) => t.place === p);
       if (remote.prefs[p].at && used) s.prefs[p].at = 0;
       s.banks.forEach((b) => { const r = b.place === p && byId(remote, 'banks', b.id); if (r && r.at && (r.opening || used)) b.at = 0; });
@@ -267,20 +416,21 @@
   }
   // Combines two devices: for each record the newest change wins, including deletions.
   function merge(a, b) {
-    const s = blank(), newer = (x, y) => !y ? x : !x ? y : x.at !== y.at ? (x.at > y.at ? x : y) : (JSON.stringify(x) >= JSON.stringify(y) ? x : y);
+    const s = blank([]), newer = (x, y) => !y ? x : !x ? y : x.at !== y.at ? (x.at > y.at ? x : y) : (JSON.stringify(x) >= JSON.stringify(y) ? x : y);
     [a, b].forEach((q) => Object.entries(q.gone).forEach(([k, v]) => { s.gone[k] = Math.max(v, s.gone[k] || 0); }));
     // Untouched built-in accounts have at 0, so only a real entry in gone counts as a deletion.
     LISTS.forEach((l) => {
       const m = new Map(); [...a[l], ...b[l]].forEach((x) => m.set(x.id, newer(x, m.get(x.id))));
       s[l] = [...m.values()].filter((x) => { if (x.id in s.gone && s.gone[x.id] >= x.at) return false; delete s.gone[x.id]; return true; }).map((x) => ({ ...x }));
     });
-    ['US', 'IN'].forEach((p) => { s.prefs[p] = { ...newer(a.prefs[p], b.prefs[p]) }; });
-    return s;
+    new Set([...Object.keys(a.prefs), ...Object.keys(b.prefs)]).forEach((p) => { s.prefs[p] = { ...newer(a.prefs[p], b.prefs[p]) }; });
+    const chosen = newer(a.places, b.places); s.places = { list: [...chosen.list], at: chosen.at };
+    return ensure(s, Object.keys(s.prefs));
   }
 
   // Version 1 had one currency and no countries. Rupees go to India, everything else to United States.
   function upgrade(v1) {
-    const s = blank(), place = v1.currency === 'INR' ? 'IN' : 'US';
+    const s = { ...blank(), version: 3 }, place = v1.currency === 'INR' ? 'IN' : 'US';
     s.prefs[place].horizon = v1.horizon; s.prefs[place].at = 1;
     Object.assign(byId(s, 'banks', main(place)), { opening: v1.opening, at: 1 });
     s.tx = v1.tx.map((t) => ({ ...t, place, at: 1 }));
@@ -301,20 +451,25 @@
     const fail = () => { throw new Error('not a valid backup'); };
     if (raw && raw.version === 1 && Array.isArray(raw.tx) && Array.isArray(raw.bills)) raw = upgrade(raw);
     if (raw && raw.version === 2) raw = upgrade2(raw);
-    if (!raw || raw.version !== 3 || !raw.prefs || !LISTS.every((l) => Array.isArray(raw[l]))) fail();
+    // Version 3 was always the US and India. The number goes up so that older apps refuse other countries instead of failing on them.
+    if (raw && raw.version === 3) raw = { ...raw, version: 4, places: { list: ['US', 'IN'], at: 0 } };
+    if (!raw || raw.version !== 4 || !raw.prefs || !LISTS.every((l) => Array.isArray(raw[l]))) fail();
     const amt = (n, any) => Number.isSafeInteger(n) && Math.abs(n) <= MAX * 100 && (any || n > 0) ? n : fail();
     const count = (n) => Number.isSafeInteger(n) && n >= 0 && n <= MAX * 100;
     const str = (v, max) => typeof v === 'string' ? v.slice(0, max) : fail();
     const day = (v) => isDate(v) ? v : fail();
     const at = (v) => Number.isSafeInteger(v) && v >= 0 ? v : 0;
     const one = (v, list) => list.includes(v) ? v : fail();
-    const place = (v) => one(v, ['US', 'IN']);
+    const place = (v) => isPlace(v) ? v : fail();
     const anchor = (v, due) => Number.isInteger(v) && v >= 1 && v <= 31 ? v : +due.slice(8);
     const remind = (v) => Array.isArray(v) ? REMIND.filter((n) => v.includes(n)) : [];
     const base = (x) => x && typeof x === 'object' ? { id: str(x.id, 40), place: place(x.place), at: at(x.at) } : fail();
-    const s = blank();
-    ['US', 'IN'].forEach((p) => {
-      const q = raw.prefs[p] || fail();
+    const chosen = raw.places && Array.isArray(raw.places.list) ? [...new Set(raw.places.list.map(place))] : fail();
+    if (chosen.length < 1 || chosen.length > 2) fail();
+    const s = blank(chosen); s.places.at = at(raw.places.at); s.prefs = {}; s.banks = [];
+    // Always in the same order, so two devices with the same data have the same file.
+    Object.keys(PLACES).filter((p) => raw.prefs[p] || chosen.includes(p) || LISTS.some((l) => raw[l].some((x) => x && x.place === p))).forEach((p) => {
+      const q = raw.prefs[p] || {};
       let tz = PLACES[p].tz; try { new Intl.DateTimeFormat('en', { timeZone: q.tz }); if (q.tz) tz = String(q.tz); } catch (e) { /* unknown zone: keep default */ }
       s.prefs[p] = { horizon: q.horizon === 'month' ? 'month' : '30', tz, remindAt: /^([01]\d|2[0-3]):[0-5]\d$/.test(q.remindAt) ? q.remindAt : '09:00', budget: q.budget ? amt(q.budget) : 0, at: at(q.at) };
     });
@@ -334,11 +489,11 @@
     s.cards = raw.cards.map((c) => ({ ...base(c), name: str(c.name, 60), opening: amt(c.opening, true), current: count(c.current) ? c.current : null, limit: c.limit ? amt(c.limit) : 0, due: day(c.due), anchor: anchor(c.anchor, c.due), remind: remind(c.remind) }));
     s.debts = raw.debts.map((d) => ({ ...base(d), dir: one(d.dir, ['owe', 'lent']), person: str(d.person, 60), note: str(d.note, 80), amount: amt(d.amount), date: day(d.date), due: d.due ? day(d.due) : '', remind: remind(d.remind) }));
     s.banks = raw.banks.map((b) => ({ ...base(b), name: str(b.name, 60), kind: one(b.kind, ['bank', 'cash']), opening: amt(b.opening, true) }));
-    [...builtIn('US'), ...builtIn('IN')].forEach((b) => { if (!byId(s, 'banks', b.id)) s.banks.push(b); });
+    ensure(s, Object.keys(s.prefs));
     s.holds = raw.holds.map((h) => ({ ...base(h), name: str(h.name, 60), kind: one(h.kind, ['someone', 'minimum', 'other']), amount: amt(h.amount), bankId: str(h.bankId, 40), note: str(h.note, 80) }));
     Object.entries(raw.gone || {}).forEach(([k, v]) => { if (k !== '__proto__' && at(v)) s.gone[k.slice(0, 40)] = v; });
     return s;
   }
 
-  root.Core = { PLACES, REMIND, newId, isDate, addDays, addMonths, LISTS, monthEnd, todayIn, moment, parseAmount, blank, now, byId, main, cash, bankOf, plus, balance, free, heldIn, held, holdLeft, have, setBalance, giveHold, cardNow, limits, analyse, cardOwed, debtLeft, settle, occurrences, summary, totals, month, payBill, payCard, payDebt, addDebt, deleteTx, reminders, stamp, revert, join, merge, clean };
+  root.Core = { PLACES, choose, REMIND, newId, isDate, addDays, addMonths, LISTS, monthEnd, todayIn, moment, parseAmount, blank, now, byId, main, cash, bankOf, plus, balance, free, heldIn, held, holdLeft, have, setBalance, giveHold, cardNow, limits, analyse, cardOwed, debtLeft, settle, occurrences, summary, totals, month, payBill, payCard, payDebt, addDebt, deleteTx, reminders, stamp, revert, join, merge, clean };
 })(typeof window === 'undefined' ? globalThis : window);

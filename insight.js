@@ -3,10 +3,10 @@
    Files are made here on the device. Nothing is sent anywhere. */
 const SPANS = [['month', 'This month'], ['3', '3 months'], ['6', '6 months'], ['12', '12 months'], ['all', 'All']];
 const TYPES = { expense: 'Spend', income: 'Income', have: 'Money I had', move: 'Moved', out: 'Paid out', in: 'Money in' };
-let look = { place: 'US', span: '6', cat: '' }, refreshed = 0;
+let look = { place: '', span: '6', cat: '' }, refreshed = 0;
 const looked = () => Core.analyse(state, look.place, look.span, Date.now(), look.cat);
 const signed = (n, p) => (n < 0 ? '−' : '') + money(Math.abs(n), p);
-const short = (n, p) => (n < 0 ? '−' : '') + new Intl.NumberFormat(p === 'IN' ? 'en-IN' : 'en-US', { style: 'currency', currency: PLACE[p].currency, notation: Math.abs(n) >= 1e6 ? 'compact' : 'standard', maximumFractionDigits: Math.abs(n) >= 1e6 ? 1 : 0 }).format(Math.abs(n) / 100);
+const short = (n, p) => (n < 0 ? '−' : '') + new Intl.NumberFormat(style(p), { style: 'currency', currency: PLACE[p].currency, currencyDisplay: signStyle(), notation: Math.abs(n) >= 1e6 ? 'compact' : 'standard', maximumFractionDigits: Math.abs(n) >= 1e6 ? 1 : 0 }).format(Math.abs(n) / 100);
 const spotName = (s, long) => s.unit === 'year' ? s.from.slice(0, 4) : s.unit === 'week' ? (long ? `${nice(s.from, look.place)} to ${nice(s.to, look.place)}` : `${+s.from.slice(8)}–${+s.to.slice(8)}`) : local(s.from).toLocaleDateString('en-US', long ? { month: 'long', year: 'numeric' } : { month: 'short' });
 const sourceName = (id) => { const x = Core.byId(state, 'cards', id) || Core.byId(state, 'banks', id); return x ? x.name : 'Deleted account or card'; };
 const table = (cols, rows) => `<details class="numbers"><summary>Show the numbers</summary><div class="scroll"><table><thead><tr>${cols.map((c) => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => i ? `<td>${esc(c)}</td>` : `<th scope="row">${esc(c)}</th>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
@@ -21,6 +21,7 @@ function bars(list, total, act, kind = 'two') {
   }).join('')}</ul>`;
 }
 function analysisScreen() {
+  if (!places().includes(look.place)) look = { ...look, place: places()[0], cat: '' };
   const p = look.place, a = looked(), b = a.before, saved = a.income - a.spent;
   const versus = (now, was, upGood) => {
     if (!b || !was) return '';
@@ -32,7 +33,7 @@ function analysisScreen() {
   const what = look.cat ? ` on ${esc(look.cat)}` : '', max = [...a.tx].filter((t) => t.type === 'expense' && (!look.cat || t.category === look.cat)).sort((x, y) => y.amount - x.amount).slice(0, 5);
   return `<div class="head first"><h1>Analysis</h1><button class="link" data-act="refresh">Refresh</button></div>
     <p class="when soft small">Updated ${stampText(refreshed)}. It also updates by itself after every change and sync.</p>
-    ${seg('look-place', [['US', 'United States'], ['IN', 'India']], p)}${seg('look-span', SPANS, look.span).replace('class="seg"', 'class="seg roll"')}
+    ${solo() ? '' : seg('look-place', places().map((x) => [x, PLACE[x].name]), p)}${seg('look-span', SPANS, look.span).replace('class="seg"', 'class="seg roll"')}
     ${look.cat ? `<p><button class="btn" data-act="look-cat" data-v="${esc(look.cat)}">Only ${esc(look.cat)} ✕</button></p>` : ''}
     <div class="tiles">${look.cat ? '' : tile('Income', money(a.income, p), versus(a.income, b && b.income, true))}${tile('Spent' + what, money(a.spent, p), versus(a.spent, b && b.spent, false))}
       ${look.cat ? '' : tile(saved < 0 ? 'Spent more than earned' : 'Saved', money(Math.abs(saved), p), a.income > 0 && saved >= 0 ? `<span class="small soft">${Math.round(saved / a.income * 100)}% of income</span>` : '')}${tile('Spent a day' + what, money(a.daily, p), `<span class="small soft">over ${a.days} ${a.days === 1 ? 'day' : 'days'}</span>`)}</div>
@@ -137,7 +138,8 @@ function makeXlsx({ sheets, p }) {
   const day = (iso) => Math.round((Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8)) - Date.UTC(1899, 11, 30)) / 864e5), col = (i) => String.fromCharCode(65 + i), style = { t: 0, d: 2, m: 3, p: 4 };
   const cell = (v, kind, at) => v === null ? '' : kind === 't' ? `<c r="${at}" t="inlineStr"><is><t xml:space="preserve">${x(v)}</t></is></c>` : `<c r="${at}" s="${style[kind]}"><v>${kind === 'd' ? day(v) : kind === 'm' ? v / 100 : v}</v></c>`;
   const sheet = (s, n) => `${head}<worksheet xmlns="${ns}"><sheetViews><sheetView workbookViewId="0"${n ? '' : ' tabSelected="1"'}><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${s.cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c[2]}" customWidth="1"/>`).join('')}</cols><sheetData><row r="1">${s.cols.map((c, i) => `<c r="${col(i)}1" s="1" t="inlineStr"><is><t>${x(c[0])}</t></is></c>`).join('')}</row>${s.rows.map((r, j) => `<row r="${j + 2}">${r.map((v, i) => cell(v, s.cols[i][1], col(i) + (j + 2))).join('')}</row>`).join('')}</sheetData>${n && s.rows.length ? `<autoFilter ref="A1:${col(s.cols.length - 1)}${s.rows.length + 1}"/>` : ''}</worksheet>`;
-  const cash = x(p === 'IN' ? '[$₹-4009]#,##,##0.00;[Red]-[$₹-4009]#,##,##0.00' : '[$$-409]#,##0.00;[Red]-[$$-409]#,##0.00');
+  const sign = { IN: '[$₹-4009]', US: '[$$-409]' }[p] || `[$${symbol(p)}${symbol(p).length > 1 ? ' ' : ''}]`, number = (p === 'IN' ? '#,##,##0' : '#,##0') + (cents(p) ? '.00' : '');
+  const cash = x(`${sign}${number};[Red]-${sign}${number}`);
   return zip([
     ['[Content_Types].xml', `${head}<Types xmlns="${pack}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
     ['_rels/.rels', `${head}<Relationships xmlns="${pack}/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
@@ -147,7 +149,7 @@ function makeXlsx({ sheets, p }) {
     ...sheets.map((s, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheet(s, i)])
   ]);
 }
-// Pages are drawn as pictures, so names in any language and the rupee sign always print correctly.
+// Pages are drawn as pictures, so names in any language and every currency sign always print correctly.
 function makePdf({ a, p, sheets }) {
   const W = 1240, H = 1754, M = 84, font = 'system-ui, "Segoe UI", Roboto, sans-serif', pages = []; let c, y;
   const ink = '#14241f', soft = '#52655e', rule = '#d5dfdb', green = '#0a6650', one = '#257de0', two = '#f47230';
@@ -186,7 +188,7 @@ function makePdf({ a, p, sheets }) {
 }
 async function saveReport(kind) {
   if (!await ask('Save this report?', [['Country', PLACE[look.place].name], ['Period', SPANS.find((s) => s[0] === look.span)[1]], ['File', { xlsx: 'Excel', csv: 'CSV', pdf: 'PDF' }[kind]]], 'Save', false, 'Unlike a backup, a report is not locked with your password. Anyone who gets the file can read it.')) return;
-  const r = reportSheets(), name = `whats-left-${look.place === 'IN' ? 'india' : 'us'}-${r.a.today}.${kind}`;
+  const r = reportSheets(), name = `whats-left-${PLACE[look.place].short.toLowerCase().normalize('NFD').replace(/[^a-z]+/g, '-')}-${r.a.today}.${kind}`;
   if (kind === 'csv') await giveFile(name, makeCsv(r.p, newest(r.a.tx)), 'text/csv');
   else if (kind === 'xlsx') await giveFile(name, makeXlsx(r), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   else await giveFile(name, makePdf(r), 'application/pdf');

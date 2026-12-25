@@ -1,6 +1,6 @@
 # What's Left
 
-A private budget app for iPhone, Android and Windows. It tracks bank, cash, cards, bills and loans in the US and India, and shows what's left after everything due.
+A private budget app for iPhone, Android and Windows. It tracks bank, cash, cards, bills and loans in one country or any two, each in its own currency, and shows what's left after everything due.
 
 **[Get the app](https://aatestsbuilds.github.io/whatsleft/download.html)**
 

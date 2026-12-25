@@ -30,6 +30,7 @@ nav .brand { display: none; }
 nav button { flex: 1; min-height: 52px; border-radius: 12px; color: var(--soft); font-size: .8125rem; display: grid; justify-items: center; align-content: center; gap: 2px; }
 nav svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 nav svg text { fill: currentColor; stroke: none; font-size: 18px; font-weight: 700; text-anchor: middle; }
+nav svg text.long { font-size: 11px; }
 nav button[aria-current] { color: var(--accent); font-weight: 650; background: var(--tint); }
 
 /* the sum: have, minus bills, equals left */

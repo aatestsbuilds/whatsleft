@@ -5,10 +5,18 @@ const EXPENSE = ['Food', 'Groceries', 'Transport', 'Shopping', 'Health', 'Fun', 
 const INCOME = ['Salary', 'Business', 'Freelance', 'Gift', 'Refund', 'Other income'];
 const BILLS = ['Electricity', 'Water', 'Gas', 'Internet', 'Phone', 'Rent', 'Loan / EMI', 'Insurance', 'Subscription', 'School fees', 'Other bill'];
 const REPEAT = { monthly: 'Every month', quarterly: 'Every 3 months', yearly: 'Every year', weekly: 'Every week', once: 'One time' };
-const ZONES = { 'America/New_York': 'Eastern', 'America/Chicago': 'Central', 'America/Denver': 'Mountain', 'America/Phoenix': 'Arizona', 'America/Los_Angeles': 'Pacific', 'America/Anchorage': 'Alaska', 'Pacific/Honolulu': 'Hawaii' };
-const NAV = [['home', 'Home'], ['US', 'US'], ['IN', 'India'], ['analysis', 'Analysis'], ['more', 'Settings']];
+// Only countries with more than one time zone need a choice.
+const ZONES = {
+  US: { 'America/New_York': 'Eastern', 'America/Chicago': 'Central', 'America/Denver': 'Mountain', 'America/Phoenix': 'Arizona', 'America/Los_Angeles': 'Pacific', 'America/Anchorage': 'Alaska', 'Pacific/Honolulu': 'Hawaii' },
+  CA: { 'America/Toronto': 'Eastern', 'America/Winnipeg': 'Central', 'America/Regina': 'Saskatchewan', 'America/Edmonton': 'Mountain', 'America/Vancouver': 'Pacific', 'America/Halifax': 'Atlantic', 'America/St_Johns': 'Newfoundland' },
+  AU: { 'Australia/Sydney': 'Sydney, Melbourne, Canberra', 'Australia/Brisbane': 'Brisbane', 'Australia/Adelaide': 'Adelaide', 'Australia/Darwin': 'Darwin', 'Australia/Perth': 'Perth', 'Australia/Hobart': 'Hobart' },
+  BR: { 'America/Sao_Paulo': 'Brasília, São Paulo', 'America/Manaus': 'Manaus', 'America/Cuiaba': 'Cuiabá', 'America/Rio_Branco': 'Rio Branco', 'America/Noronha': 'Fernando de Noronha' },
+  MX: { 'America/Mexico_City': 'Mexico City', 'America/Cancun': 'Cancún', 'America/Hermosillo': 'Hermosillo', 'America/Mazatlan': 'Mazatlán', 'America/Tijuana': 'Tijuana' },
+  ID: { 'Asia/Jakarta': 'Jakarta', 'Asia/Makassar': 'Bali, Makassar', 'Asia/Jayapura': 'Jayapura' },
+  RU: { 'Europe/Kaliningrad': 'Kaliningrad', 'Europe/Moscow': 'Moscow', 'Europe/Samara': 'Samara', 'Asia/Yekaterinburg': 'Yekaterinburg', 'Asia/Omsk': 'Omsk', 'Asia/Krasnoyarsk': 'Krasnoyarsk', 'Asia/Irkutsk': 'Irkutsk', 'Asia/Yakutsk': 'Yakutsk', 'Asia/Vladivostok': 'Vladivostok', 'Asia/Kamchatka': 'Kamchatka' },
+  ES: { 'Europe/Madrid': 'Mainland', 'Atlantic/Canary': 'Canary Islands' }, PT: { 'Europe/Lisbon': 'Mainland', 'Atlantic/Azores': 'Azores' }
+};
 const ICONS = {
-  US: '<text x="12" y="16.5">$</text>', IN: '<text x="12" y="16.5">₹</text>',
   analysis: '<path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/>',
   home: '<path d="M3 11l9-7 9 7v9H3zM10 20v-6h4v6"/>', more: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4"/>'
 };
@@ -21,13 +29,37 @@ const apple = !phone && !pc && (/iPhone|iPad|iPod/.test(navigator.userAgent) || 
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
 let state = null, view = 'home', step = 'welcome', sub = 'overview', filter = 'all', find = '', soonOnly = true, usePassword = false, resetting = false, spare = null, askedGoogle = false, updateTo = '', ym = null, toastTimer, formSave = null;
-const country = () => view === 'IN' ? 'IN' : 'US';
+// The countries in use: one or two. With one, its own screen is the first screen and nothing is converted.
+const places = () => state.places.list, solo = () => places().length === 1, root = () => solo() ? places()[0] : 'home';
+const country = () => places().includes(view) ? view : places()[0];
+const inPlace = (p) => `in ${['US', 'GB', 'AE', 'NL', 'PH', 'BS', 'MV', 'DO', 'SC'].includes(p) ? 'the ' : ''}${PLACE[p].name}`;
+const nav = () => [...(solo() ? [[root(), 'Home', ICONS.home]] : [['home', 'Home', ICONS.home], ...places().map((p) => { const s = symbol(p); return [p, PLACE[p].short, `<text x="12" y="${s.length > 1 ? 15.5 : 16.5}"${s.length > 1 ? ' class="long"' : ''}>${esc(s.slice(0, 3))}</text>`]; })]), ['analysis', 'Analysis', ICONS.analysis], ['more', 'Settings', ICONS.more]];
+const countryList = Object.entries(PLACE).map(([k, v]) => [k, v.name]).sort((a, b) => a[1].localeCompare(b[1]));
+// A first guess for a new person, from the device's time zone, then its language.
+function guessPlace() {
+  const alias = { 'Asia/Calcutta': 'IN', 'Asia/Katmandu': 'NP', 'Asia/Rangoon': 'MM', 'Asia/Saigon': 'VN', 'Europe/Kyiv': 'UA' }, tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const hit = alias[tz] || Object.keys(PLACE).find((p) => PLACE[p].tz === tz || (ZONES[p] && ZONES[p][tz])), said = (navigator.language || '').split('-').pop().toUpperCase();
+  return hit || (PLACE[said] ? said : 'US');
+}
+const countryFields = (a, b) => select('Country', 'one', pairs(countryList, a)) + select('Second country (optional)', 'two', pairs([['', 'None, just one country'], ...countryList], b || ''));
+const readCountries = (d) => { if (!PLACE[d.one] || (d.two && !PLACE[d.two])) throw new Error('Choose a country'); if (d.one === d.two) throw new Error('Choose two different countries, or None for the second.'); return d.two ? [d.one, d.two] : [d.one]; };
+// If this device is in one of the country's other time zones, start with that one.
+function setZone(list) { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; list.forEach((p) => { if (!state.prefs[p].at && ZONES[p] && ZONES[p][tz]) state.prefs[p].tz = tz; }); }
+function countriesForm() {
+  const was = places();
+  sheet('Countries', '<p class="soft">Each country keeps its own accounts, cards, bills and currency. With one, the whole app is in that currency. With two, Home also adds them up at the live rate.</p>' + countryFields(was[0], was[1]), (d) => {
+    const list = readCountries(d), off = was.filter((p) => !list.includes(p)), names = (l) => l.map((p) => PLACE[p].name).join(' and ');
+    if (String(list) === String(was)) return () => {};
+    const run = () => { commit(() => { Core.choose(state, list); setZone(list); }, 'Countries changed', true); go(root()); getRate(); };
+    return Object.assign(run, { ask: ['Change countries?', [['Use', names(list)], ['Hide', names(off)]], 'Change', false, off.length ? `Nothing from ${names(off)} is deleted. It is hidden and not counted, and comes back if you choose it again.` : ''] });
+  }, 'Save');
+}
 
 /* ---------- storage and lock ---------- */
 // Data saved before the password was added. It is encrypted and removed as soon as a password is chosen.
 function oldData() { try { const t = localStorage.getItem(KEY); return t ? Core.clean(JSON.parse(t)) : null; } catch (e) { return null; } }
 const save = () => Vault.save(state).catch(() => toast('Could not save the last change. This device may be out of storage.'));
-function opened(s) { Sync.opened(); askedGoogle = false; sessionStorage.removeItem(RESET); state = Core.settle(s); shown = today('US') + today('IN'); used = Date.now(); render(); schedule(); tick(); getRate(); Sync.soon(0); }
+function opened(s) { Sync.opened(); askedGoogle = false; sessionStorage.removeItem(RESET); state = Core.settle(s); shown = days(); used = Date.now(); render(); schedule(); tick(); getRate(); Sync.soon(0); }
 function lock() {
   if (!state || !Vault.exists) return;
   answer(false); $('#ask').innerHTML = ''; tipBox.hidden = true; tipBox.textContent = ''; find = ''; usePassword = false; resetting = false;
@@ -76,13 +108,25 @@ window.appState = () => state;
 window.appApply = (next) => {
   const fresh = !state;
   state = next; save();
-  if (fresh) { view = 'home'; opened(state); } else { Core.settle(state); render(); schedule(); }
+  if (fresh) { view = 'home'; opened(state); } else { Core.settle(state); render(); schedule(); getRate(); }
 };
 window.appSync = () => { if (!state) { const el = $('#sync-note'); if (el) el.textContent = Sync.status().error || (Sync.on ? 'Signed in. Looking for your data.' : ''); if (el && Sync.on && !Sync.needs && Sync.status().last) { step = 'password'; render(); } if (Sync.needs && !Vault.exists && !$('#sheet').open && !askedGoogle && !spare) joinForm(); } else if (view === 'more' && !document.querySelector('dialog[open]') && !$('#main').contains(document.activeElement)) render(); };
 
 /* ---------- formatting ---------- */
-const money = (minor, place = country()) => new Intl.NumberFormat(place === 'IN' ? 'en-IN' : 'en-US',
-  { style: 'currency', currency: PLACE[place].currency, minimumFractionDigits: minor % 100 ? 2 : 0, maximumFractionDigits: 2 }).format(minor / 100);
+// South Asia groups digits as 12,34,567. Some currencies have no small coins, so they show whole amounts.
+const LAKH = ['IN', 'PK', 'BD', 'NP'], style = (place) => LAKH.includes(place) ? 'en-IN' : 'en-US', WHOLE = ['JPY', 'KRW', 'VND', 'IDR', 'CLP', 'ISK', 'PYG', 'UGX', 'RWF', 'XAF', 'XOF', 'LAK', 'KHR', 'MMK', 'MGA', 'UZS', 'IQD', 'LBP', 'COP', 'HUF'];
+// Two kinds of dollar at once are told apart: $ and CA$. Alone, each is just $.
+const signOf = (place, currencyDisplay) => new Intl.NumberFormat('en-US', { style: 'currency', currency: PLACE[place].currency, currencyDisplay }).formatToParts(0).find((x) => x.type === 'currency').value;
+let signFor = '', signNow = '';
+function signStyle() {
+  const now = state ? places().join() : ''; if (now === signFor) return signNow || 'narrowSymbol';
+  const [A, B] = now ? places() : []; signFor = now;
+  return signNow = B && PLACE[A].currency !== PLACE[B].currency && signOf(A, 'narrowSymbol') === signOf(B, 'narrowSymbol') ? 'symbol' : 'narrowSymbol';
+}
+const cents = (place) => WHOLE.includes(PLACE[place].currency) ? 0 : 2;
+const money = (minor, place = country()) => new Intl.NumberFormat(style(place),
+  { style: 'currency', currency: PLACE[place].currency, currencyDisplay: signStyle(), minimumFractionDigits: minor % 100 ? cents(place) : 0, maximumFractionDigits: cents(place) }).format(minor / 100);
+const symbol = (place) => new Intl.NumberFormat(style(place), { style: 'currency', currency: PLACE[place].currency, currencyDisplay: signStyle() }).formatToParts(0).find((x) => x.type === 'currency').value;
 const plain = (minor) => minor % 100 ? (minor / 100).toFixed(2) : String(minor / 100);
 const today = (place = country()) => Core.now(state, place);
 const local = (iso) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -197,8 +241,8 @@ function found() {
 }
 function placeScreen() {
   const p = country(), day = local(today()).toLocaleDateString('en-US', { weekday: 'long', day: 'numeric', month: 'long' });
-  return `<h1>${PLACE[p].name}</h1><p class="when soft small">${day}${p === 'IN' ? ' in India' : ''}</p>
-    ${seg('sub', [['overview', 'Overview'], ['banks', 'Banks'], ['cards', 'Cards'], ['bills', 'Bills'], ['owed', 'Owed'], ['activity', 'Activity']], sub).replace('class="seg"', 'class="seg roll"')}${parts[sub]()}`;
+  return `<h1>${PLACE[p].name}</h1>${solo() && sub === 'overview' ? updateCard() : ''}<p class="when soft small">${day}${solo() ? '' : ` ${inPlace(p)}`}</p>
+    ${seg('sub', [['overview', 'Overview'], ['banks', 'Banks'], ['cards', 'Cards'], ['bills', 'Bills'], ['owed', 'Owed'], ['activity', 'Activity']], sub).replace('class="seg"', 'class="seg roll"')}${parts[sub]()}${solo() && sub === 'overview' ? pinCard() : ''}`;
 }
 function syncCard() {
   const s = Sync.status(), err = s.error ? `<p class="bad">${esc(s.error)}</p>` : '';
@@ -218,42 +262,46 @@ function securityCard() {
     ${finger ? `<p></p><button class="btn wide" data-act="finger">${phone.bioHas() ? 'Turn off fingerprint unlock' : 'Unlock with fingerprint'}</button>` : ''}</section>`;
 }
 const stampText = (ms) => new Date(ms).toLocaleString('en-US', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const pinCard = () => Pin.on || localStorage.getItem(NOPIN) ? '' : '<section class="card"><h2>Open faster with a PIN</h2><p class="soft">Use 4 digits on this device instead of your long password.</p><div class="pair"><button class="btn main" data-act="pin">Set a PIN</button><button class="btn" data-act="no-pin">Not now</button></div></section>';
 const screens = {
   home() {
-    const t = Core.totals(state, rate && rate.value), minus = (n, p) => (n < 0 ? '−' : '') + money(Math.abs(n), p);
+    const [A, B] = places(), live = rateNow(), { of: t, all } = Core.totals(state, live && live.value), same = PLACE[A].currency === PLACE[B].currency, list = (k) => places().filter((p) => t[p][k]).map((p) => money(t[p][k], p)).join(' and ');
+    const minus = (n, p) => (n < 0 ? '−' : '') + money(Math.abs(n), p);
     const card = (k, label, note) => {
-      const v = t.all && t.all[k], bad = k === 'left' && (v ? v.usd < 0 : t.US.left < 0 || t.IN.left < 0);
+      const v = all && all[k], bad = k === 'left' && (v ? v[A] < 0 : t[A].left < 0 || t[B].left < 0);
       return `<section class="card total ${k === 'left' ? 'end' : ''}"><h2>${label}</h2>${note ? `<p class="soft small">${note}</p>` : ''}
-        <div class="two ${bad ? 'bad' : ''}"><b>${minus(v ? v.usd : t.US[k], 'US')}</b><b>${minus(v ? v.inr : t.IN[k], 'IN')}</b></div>
-        ${v ? '<p class="soft small">The same total, in dollars and in rupees</p>' : ''}</section>`;
+        <div class="two ${bad ? 'bad' : ''}"><b>${minus(v ? v[A] : t[A][k], A)}</b>${same ? '' : `<b>${minus(v ? v[B] : t[B][k], B)}</b>`}</div>
+        ${v ? `<p class="soft small">${same ? 'Both countries together' : `The same total, in ${PLACE[A].currency} and in ${PLACE[B].currency}`}</p>` : ''}</section>`;
     };
     const place = (p) => `<button class="card place" data-act="go" data-v="${p}"><span class="top"><strong>${PLACE[p].name}</strong><span class="link">Open</span></span>
       <span><span class="soft">Have</span><b>${minus(t[p].have, p)}</b></span><span><span class="soft">Owe</span><b>${minus(t[p].owed, p)}</b></span><span><span class="soft">Left</span><b class="${t[p].left < 0 ? 'bad' : ''}">${minus(t[p].left, p)}</b></span></button>`;
-    const late = t.US.overdue + t.IN.overdue;
+    const late = t[A].overdue + t[B].overdue;
     return `<h1>Home</h1>${updateCard()}
-    <div class="totals ratebar"><div><b>${rate ? `1 USD = ${money(Math.round(rate.value * 100), 'IN')}` : 'Getting the live rate'}</b><span class="soft small">${rate ? `Updated ${stampText(rate.time)}, ${rate.source}` : 'Until it arrives, US and India amounts are side by side, not added together.'}</span></div><button class="link" data-act="rate">Refresh</button></div>
-    ${card('have', 'What I have', `Banks and cash${t.US.held || t.IN.held ? `. On hold, not counted: ${[['US', t.US.held], ['IN', t.IN.held]].filter((x) => x[1]).map(([p, n]) => money(n, p)).join(' and ')}` : ''}`)}${card('owed', 'What I owe', `Cards, bills and loans due in the next 30 days${late ? `, <span class="bad">${late} overdue</span>` : ''}`)}${card('left', 'What\'s left')}
-    ${Pin.on || localStorage.getItem(NOPIN) ? '' : '<section class="card"><h2>Open faster with a PIN</h2><p class="soft">Use 4 digits on this device instead of your long password.</p><div class="pair"><button class="btn main" data-act="pin">Set a PIN</button><button class="btn" data-act="no-pin">Not now</button></div></section>'}
-    ${t.US.later || t.IN.later ? `<p class="soft small">Not counted, loans due later: ${[['US', t.US.later], ['IN', t.IN.later]].filter((x) => x[1]).map(([p, n]) => money(n, p)).join(' and ')}.</p>` : ''}
-    ${state.tx.length + state.cards.length + state.bills.length + state.debts.length || t.US.have || t.IN.have ? '' : '<p class="soft">Open a country to add your balance, cards and bills whenever you like.</p>'}
-    <div class="places">${place('US')}${place('IN')}</div>`;
+    ${same ? '' : `<div class="totals ratebar"><div><b>${live ? rateText(A, B, live.value) : 'Getting the live rate'}</b><span class="soft small">${live ? `Updated ${stampText(live.time)}, ${live.source}` : `Until it arrives, ${PLACE[A].currency} and ${PLACE[B].currency} amounts are side by side, not added together.`}</span></div><button class="link" data-act="rate">Refresh</button></div>`}
+    ${card('have', 'What I have', `Banks and cash${list('held') ? `. On hold, not counted: ${list('held')}` : ''}`)}${card('owed', 'What I owe', `Cards, bills and loans due in the next 30 days${late ? `, <span class="bad">${late} overdue</span>` : ''}`)}${card('left', 'What\'s left')}
+    ${pinCard()}
+    ${list('later') ? `<p class="soft small">Not counted, loans due later: ${list('later')}.</p>` : ''}
+    ${state.tx.length + state.cards.length + state.bills.length + state.debts.length || t[A].have || t[B].have ? '' : '<p class="soft">Open a country to add your balance, cards and bills whenever you like.</p>'}
+    <div class="places">${place(A)}${place(B)}</div>`;
   },
-  US: placeScreen, IN: placeScreen, analysis: analysisScreen,
+  analysis: analysisScreen,
   more() {
     const next = Core.reminders(state).filter((r) => r.amount > 0).slice(0, 5), ok = canNotify();
     const clock = (p) => `<label>${PLACE[p].name}: remind me at<input type="time" data-pref="remindAt" data-place="${p}" value="${state.prefs[p].remindAt}"></label>`;
+    const zone = (p) => { const z = ZONES[p], tz = state.prefs[p].tz; return z ? `<label>${PLACE[p].name} time zone<select data-pref="tz" data-place="${p}">${pairs([...Object.entries(z), ...(z[tz] ? [] : [[tz, tz]])], tz)}</select></label>` : ''; };
+    const [A, B] = places();
     return `<h1>Settings</h1>
+    <section class="card"><h2>${B ? 'Countries' : 'Country'}</h2><p class="soft">${places().map((p) => `${PLACE[p].name}, in ${PLACE[p].currency}`).join('<br>')}</p><button class="btn wide" data-act="countries">${B ? 'Change countries' : 'Change or add a country'}</button></section>
     <section class="card"><h2>Reminders</h2>
       ${ok || apple ? '' : '<p class="bad">Notifications are off on this device.</p><button class="btn main wide" data-act="notify">Turn on notifications</button><p></p>'}
-      <p class="soft">${apple ? 'An iPhone web app cannot remind you while it is closed. Your Android phone can, and you can also put the dates in this iPhone\'s calendar below.' : phone ? 'They arrive even when the app is closed or locked, and show the name and date, not the amount. Android may deliver them a few minutes late.' : 'On this device they appear only while the app is open.'} Each country uses its own date and time.</p>
-      ${clock('US')}<label>US time zone<select data-pref="tz" data-place="US">${pairs([...Object.entries(ZONES), ...(ZONES[state.prefs.US.tz] ? [] : [[state.prefs.US.tz, state.prefs.US.tz]])], state.prefs.US.tz)}</select></label>
-      ${clock('IN')}<p class="soft small">That is ${new Date(Core.moment(today('IN'), state.prefs.IN.remindAt, state.prefs.IN.tz)).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', weekday: 'short', timeZone: state.prefs.US.tz })} where you are in the US, for ${local(today('IN')).toLocaleDateString('en-US', { weekday: 'long' })} in India.</p>
+      <p class="soft">${apple ? 'An iPhone web app cannot remind you while it is closed. Your Android phone can, and you can also put the dates in this iPhone\'s calendar below.' : phone ? 'They arrive even when the app is closed or locked, and show the name and date, not the amount. Android may deliver them a few minutes late.' : 'On this device they appear only while the app is open.'}${solo() ? '' : ' Each country uses its own date and time.'}</p>
+      ${places().map((p) => clock(p) + zone(p)).join('')}${B && state.prefs[A].tz !== state.prefs[B].tz ? `<p class="soft small">${state.prefs[B].remindAt} ${inPlace(B)} is ${new Date(Core.moment(today(B), state.prefs[B].remindAt, state.prefs[B].tz)).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', weekday: 'short', timeZone: state.prefs[A].tz })} ${inPlace(A)}, for ${local(today(B)).toLocaleDateString('en-US', { weekday: 'long' })} there.</p>` : ''}
       ${apple ? '<button class="btn wide" data-act="calendar">Add due dates to my calendar</button><p class="soft small">Adds the next 90 days, with names and dates but no amounts. Calendar entries are not encrypted, and do not change when you pay a bill here.</p>' : ''}</section>
     ${head('Coming up')}${next.length ? `<ul class="list">${next.map((r) => `<li><span class="plain"><span>${esc(say(r)[0])}<br><span class="soft small">${esc(say(r)[1])}</span></span><span class="soft small">${new Date(r.at).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></span></li>`).join('')}</ul>` : empty('Nothing due has a reminder coming up. Choose reminder days on a bill, card or loan and it will show here.')}
     ${securityCard()}${syncCard()}
-    <section class="card"><h2>Backup</h2><p class="soft">An encrypted file with both countries, cards, bills and loans. Opening it on another device can combine the two.</p>
+    <section class="card"><h2>Backup</h2><p class="soft">An encrypted file with all your accounts, cards, bills and loans. Opening it on another device can combine the two.</p>
       <div class="pair"><button class="btn main" data-act="export">Save backup</button><button class="btn" data-act="import">Open backup</button></div></section>
-    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.1${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
+    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.2${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
   }
 };
 const secretField = (label, name, auto) => `<label>${label}<input type="password" name="${name}" autocomplete="${auto}" maxlength="200"></label>`;
@@ -267,11 +315,11 @@ function gate() {
   if (Vault.exists) return `<h1>What's Left is locked</h1>${form('unlock', secretField('Password', 'password', 'current-password'), 'Unlock')}<p></p>
     ${phone && phone.bioCan() && phone.bioHas() ? '<button class="btn wide" data-act="touch">Use fingerprint</button><p></p>' : ''}<div class="pair">${Pin.on ? '<button class="link" data-act="use-pin">Use my PIN</button>' : ''}<button class="link" data-act="forgot">Forgot password?</button></div>`;
   if (oldData()) return `<h1>Protect your data with a password</h1><p class="soft">Everything you have entered will be encrypted with it.</p>${form('protect', newFields(), 'Protect my data')}`;
-  if (step === 'password') return `<h1>Create your password</h1><p class="soft">${Sync.on ? 'You are signed in to Google. ' : ''}It locks the app and encrypts everything you enter.</p>${form('start', newFields(), 'Continue')}
+  if (step === 'password') return `<h1>Set up your app</h1><p class="soft">${Sync.on ? 'You are signed in to Google. ' : ''}Your password locks the app and encrypts everything you enter. You can change countries later in Settings.</p>${form('start', countryFields(guessPlace()) + newFields(), 'Continue')}
     <p></p><button class="link" data-act="welcome">Back</button>`;
   if (apple && !installed) return `<div class="welcome"><img src="icon-192.png" alt="" width="88" height="88"><h1>What's Left</h1><p class="soft">Add it to your Home Screen first, so it opens like an app and keeps your data.</p>
     <ol class="steps"><li>In Safari, tap the Share button.</li><li>Choose Add to Home Screen, then Add.</li><li>Open What's Left from your Home Screen.</li></ol></div>`;
-  return `<div class="welcome"><img src="icon-192.png" alt="" width="88" height="88"><h1>What's Left</h1><p class="soft">Your bank balance, cards, bills and loans in the US and India, and what's left after them.</p>
+  return `<div class="welcome"><img src="icon-192.png" alt="" width="88" height="88"><h1>What's Left</h1><p class="soft">Your bank balance, cards, bills and loans in one country or two, and what's left after them.</p>
     <button class="btn main wide" data-act="begin">Get started</button>${Sync.ready ? '<button class="btn wide" data-act="signin">Sign in with Google</button>' : ''}
     <button class="link" data-act="import">I have a backup file</button><p class="soft" id="sync-note" role="status"></p></div>`;
 }
@@ -290,12 +338,13 @@ function render() {
     $('#main').innerHTML = gate() + updateCard();
     return;
   }
-  $('#nav').innerHTML = '<div class="brand">What\'s Left</div>' + NAV.map(([v, l]) =>
-    `<button data-act="go" data-v="${v}"${v === view ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[v]}</svg>${l}</button>`).join('');
-  refreshed = Date.now(); $('#main').innerHTML = screens[view](); drawCharts();
+  if ((view === 'home' && solo()) || (PLACE[view] && !places().includes(view))) view = root(); // also when another device changed the countries
+  $('#nav').innerHTML = '<div class="brand">What\'s Left</div>' + nav().map(([v, l, icon]) =>
+    `<button data-act="go" data-v="${v}"${v === view ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${esc(l)}</button>`).join('');
+  refreshed = Date.now(); $('#main').innerHTML = (screens[view] || placeScreen)(); drawCharts();
   const on = $('.seg.roll [aria-pressed=true]'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.clientWidth / 2 + on.offsetWidth / 2;
 }
-function go(v) { if (v === 'analysis' && (view === 'US' || view === 'IN')) look = { ...look, place: view, cat: '' }; view = v; sub = 'overview'; find = ''; ym = null; render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
+function go(v) { if (v === 'analysis' && PLACE[view]) look = { ...look, place: view, cat: '' }; view = v; sub = 'overview'; find = ''; ym = null; render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
 
 function toast(text, undo) {
   clearTimeout(toastTimer);
@@ -331,20 +380,31 @@ function tick() {
   localStorage.setItem(CHECKED, now);
 }
 
-/* ---------- dollar to rupee market rate ---------- */
-const RATE = 'whats-left-rate', fair = (x) => { x = Number(x); if (!(x > 20 && x < 500)) throw new Error('odd rate'); return x; };
-let rate = null, asked = 0;
-try { rate = JSON.parse(localStorage.getItem(RATE)); if (rate) fair(rate.value); } catch (e) { rate = null; }
+/* ---------- market rate between the two countries ---------- */
+const RATE = 'whats-left-rate', fair = (x) => { x = Number(x); if (!(x > 1e-7 && x < 1e7)) throw new Error('odd rate'); return x; };
+// Two currencies side by side, like USDINR. Empty when there is nothing to convert.
+const pairOf = () => { const [A, B] = places().map((p) => PLACE[p].currency); return B && A !== B ? A + B : ''; };
+let rate = null, asked = 0, askedPair = '';
+try { rate = JSON.parse(localStorage.getItem(RATE)); if (rate) { fair(rate.value); rate.pair = rate.pair || 'USDINR'; } } catch (e) { rate = null; }
+// The rate for the countries in use now: how much of the second currency one unit of the first buys.
+const rateNow = () => { const [A, B] = places(); return !B ? null : PLACE[A].currency === PLACE[B].currency ? { value: 1 } : rate && rate.pair === pairOf() ? rate : null; };
+// Said the way round that reads best: 1 USD = 95 rupees, not 1 INR = 0.0105 dollars.
+function rateText(A, B, value) {
+  const [one, other, v] = value < 1 ? [B, A, 1 / value] : [A, B, value];
+  return `1 ${PLACE[one].currency} = ${new Intl.NumberFormat(style(other), { style: 'currency', currency: PLACE[other].currency, currencyDisplay: signStyle(), minimumFractionDigits: 2, maximumFractionDigits: v < 10 ? 4 : 2 }).format(v)}`;
+}
 async function getRate(now) {
-  if (!state || document.hidden || (!now && Date.now() - asked < 3e5)) return;
-  asked = Date.now();
+  if (!state || document.hidden) return;
+  const pair = pairOf(), from = pair.slice(0, 3), to = pair.slice(3); if (!pair || (!now && pair === askedPair && Date.now() - asked < 3e5)) return;
+  asked = Date.now(); askedPair = pair;
   const get = async (url) => { const stop = new AbortController(), t = setTimeout(() => stop.abort(), 12000); try { const r = await fetch(url, { signal: stop.signal, credentials: 'omit', cache: 'no-store' }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } };
   let got = null;
-  try { got = { value: fair((await get('https://api.coinbase.com/v2/exchange-rates?currency=USD')).data.rates.INR), time: Date.now(), source: 'Coinbase live rate' }; }
+  try { got = { pair, value: fair((await get('https://api.coinbase.com/v2/exchange-rates?currency=' + from)).data.rates[to]), time: Date.now(), source: 'Coinbase live rate' }; }
   catch (e) {
-    try { const d = await get('https://open.er-api.com/v6/latest/USD'); got = { value: fair(d.rates.INR), time: d.time_last_update_unix * 1000, source: 'ExchangeRate-API daily rate' }; } catch (_) { /* offline: keep the last one */ }
+    try { const d = await get('https://open.er-api.com/v6/latest/' + from); got = { pair, value: fair(d.rates[to]), time: d.time_last_update_unix * 1000, source: 'ExchangeRate-API daily rate' }; } catch (_) { /* offline: keep the last one */ }
   }
-  if (got && (!rate || got.time > rate.time)) { rate = got; localStorage.setItem(RATE, JSON.stringify(rate)); }
+  if (!state || pair !== pairOf()) return; // the countries were changed meanwhile
+  if (got && (!rate || rate.pair !== pair || got.time > rate.time)) { rate = got; localStorage.setItem(RATE, JSON.stringify(rate)); }
   if (now) toast(got ? 'Rate updated' : 'No connection. Showing the last rate.');
   if (state && view === 'home' && !$('#sheet').open) render();
 }
@@ -443,7 +503,7 @@ function moveForm(t) {
 }
 function bankForm(b) {
   const p = b ? b.place : country(), h = b ? Core.heldIn(state, b.id) : 0, own = b && ![Core.main(p), Core.cash(p)].includes(b.id);
-  sheet(b ? 'Edit account' : `Add ${PLACE[p].short} account`, text('Account name', 'name', b ? b.name : '', p === 'IN' ? 'SBI savings' : 'Chase checking') + (b ? '' : select('Kind', 'kind', pairs([['bank', 'Bank account'], ['cash', 'Cash']]))) +
+  sheet(b ? 'Edit account' : `Add ${PLACE[p].short} account`, text('Account name', 'name', b ? b.name : '', { IN: 'SBI savings', US: 'Chase checking' }[p] || 'Savings account') + (b ? '' : select('Kind', 'kind', pairs([['bank', 'Bank account'], ['cash', 'Cash']]))) +
     amountField(`${b ? 'Real balance' : 'Balance now'} (${PLACE[p].currency})`, b ? plain(Core.balance(state, b)) : '') + `<p class="soft small">${h ? `Includes the ${money(h, p)} on hold here. ` : ''}Setting a balance does not count as income or spending.</p>`,
     (d) => {
       const name = d.name.trim(); if (!name) throw new Error('Enter an account name');
@@ -491,7 +551,7 @@ function billForm(b) {
 function cardForm(c) {
   const p = c ? c.place : country(), owed = c ? Core.cardOwed(state, c) : 0;
   sheet(c ? 'Edit credit card' : `Add ${PLACE[p].short} credit card`,
-    text('Card name', 'name', c ? c.name : '', p === 'IN' ? 'HDFC' : 'Chase') + amountField(`Total due (${PLACE[p].currency})`, c ? plain(owed) : '') + amountField('Current due, on this bill (empty = all of it)', c && Number.isInteger(c.current) ? plain(Core.cardNow(state, c)) : '', 'current', false) +
+    text('Card name', 'name', c ? c.name : '', { IN: 'HDFC', US: 'Chase' }[p] || 'Visa') + amountField(`Total due (${PLACE[p].currency})`, c ? plain(owed) : '') + amountField('Current due, on this bill (empty = all of it)', c && Number.isInteger(c.current) ? plain(Core.cardNow(state, c)) : '', 'current', false) +
     dateField('Next payment due date', c ? c.due : today(p)) + amountField('Total credit limit (optional)', c && c.limit ? plain(c.limit) : '', 'limit', false) + remindField(c ? c.remind : [10, 3, 0]),
     (d) => {
       const name = d.name.trim(); if (!name) throw new Error('Enter a card name');
@@ -613,7 +673,7 @@ function payDebtForm(x) {
 
 /* ---------- backup ---------- */
 async function exportBackup() {
-  const name = `whats-left-${today('US')}.json`, body = await Vault.seal(state);
+  const name = `whats-left-${today()}.json`, body = await Vault.seal(state);
   await giveFile(name, body, 'application/json');
 }
 async function giveFile(name, body, type) {
@@ -679,7 +739,7 @@ async function erase() {
 const actions = {
   go, close: closeSheet, ask: (v) => answer(v === 'yes'), notify: askNotify, rate: () => getRate(true), join: joinForm, lock, password: passwordForm, touch: () => phone.bioUnlock(),
   finger: async () => { if (phone.bioHas()) { phone.bioForget(); render(); } else phone.bioSave(await Vault.secret()); },
-  begin: () => { step = 'password'; render(); $('#main input').focus(); }, welcome: () => { step = 'welcome'; render(); },
+  countries: countriesForm, begin: () => { step = 'password'; render(); $('#main select').focus(); }, welcome: () => { step = 'welcome'; render(); },
   forgot: forgotForm, update: async () => { if (state) await Vault.saved().catch(() => {}); if (pc) pc.postMessage(JSON.stringify({ kind: 'update' })); else if (phone) phone.updateNow(); }, 'update-look': () => { toast('Checking'); if (pc) pc.postMessage(JSON.stringify({ kind: 'look' })); else phone.updateLook(); },
   'google-reset': googleReset, 'google-switch': googleSwitch, 'reset-password': startReset, pin: pinForm, 'no-pin': () => { localStorage.setItem(NOPIN, '1'); render(); toast('You can set one later in Settings'); },
   'use-password': () => { usePassword = true; render(); $('#main input').focus(); }, 'use-pin': () => { usePassword = false; render(); $('#main input').focus(); },
@@ -696,11 +756,11 @@ const actions = {
   'pay-bill': (_, id) => payBillForm(get('bills', id)), 'pay-card': (_, id) => payCardForm(get('cards', id)), 'pay-debt': (_, id) => payDebtForm(get('debts', id)),
   'del-tx': async (_, id) => { const t = get('tx', id); if (!t || !await ask('Delete this?', [['What', t.note || t.category], ['Amount', money(t.amount, t.place)], ['Date', nice(t.date, t.place)]], 'Delete', true) || !state) return; closeSheet(); let again; commit(() => { again = Core.deleteTx(state, id); }, () => again ? 'Deleted. It is due again.' : 'Deleted', true); },
   'del-bill': remove('bills', 'Bill deleted. Past payments are kept.'), 'del-card': remove('cards', 'Card deleted. Past spends and payments are kept.'), 'del-debt': remove('debts', 'Deleted. Past payments are kept.'),
-  replace: async () => { if (!await ask('Replace everything here?', [], 'Replace', true, 'What is on this device now is swapped for the backup.') || !state) return; closeSheet(); commit(() => { const gone = state.gone; state = incoming; state.gone = { ...gone, ...state.gone }; }, 'Replaced with the backup', true); go('home'); },
+  replace: async () => { if (!await ask('Replace everything here?', [], 'Replace', true, 'What is on this device now is swapped for the backup.') || !state) return; closeSheet(); commit(() => { const gone = state.gone; state = incoming; state.gone = { ...gone, ...state.gone }; }, 'Replaced with the backup', true); go(root()); getRate(); },
   horizon: (v) => commit(() => { state.prefs[country()].horizon = v; }), filter: (v) => { filter = v; render(); },
   month: (v) => { ym = Core.addMonths(ym + '-01', +v).slice(0, 7); render(); },
   export: exportBackup, import: () => $('#file').click(),
-  reset: () => sheet('Erase everything?', '<p>Both countries, all cards, bills and loans will be removed from this device. Save a backup first if you may want them again.' + (Sync.on ? ' This device also signs out of Google. The copy in Google Drive and your other devices stays.' : '') + '</p>', () => sure('Erase everything?', [], 'Erase', erase), 'Erase everything')
+  reset: () => sheet('Erase everything?', '<p>All accounts, cards, bills and loans will be removed from this device. Save a backup first if you may want them again.' + (Sync.on ? ' This device also signs out of Google. The copy in Google Drive and your other devices stays.' : '') + '</p>', () => sure('Erase everything?', [], 'Erase', erase), 'Erase everything')
 };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
@@ -732,9 +792,8 @@ document.addEventListener('submit', async (e) => {
       localStorage.removeItem(KEY); opened(s); toast('Your data is now protected'); return;
     }
     if (form.id === 'start') {
-      newPassword(d.password, d.again); await Vault.create(d.password); Pin.forget();
-      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      state = Core.blank(); if (ZONES[tz]) state.prefs.US.tz = tz;
+      const list = readCountries(d); newPassword(d.password, d.again); await Vault.create(d.password); Pin.forget();
+      state = Core.blank(list); state.places.at = Date.now(); setZone(list);
       await save(); step = 'welcome'; opened(state); scrollTo(0, 0); return;
     }
     const apply = await formSave(d); if (!form.isConnected) return;
@@ -744,7 +803,7 @@ document.addEventListener('submit', async (e) => {
   finally { button.disabled = false; }
 });
 // Android back button: close a form, then go to the first screen, then leave the app.
-window.appBack = () => { if (!state && step === 'password' && !Vault.exists && !$('#sheet').open) { actions.welcome(); return true; } if ($('#ask').open) { answer(false); return true; } if ($('#sheet').open) { closeSheet(); return true; } if (state && view !== 'home') { if (sub !== 'overview') actions.sub('overview'); else go('home'); return true; } return false; };
+window.appBack = () => { if (!state && step === 'password' && !Vault.exists && !$('#sheet').open) { actions.welcome(); return true; } if ($('#ask').open) { answer(false); return true; } if ($('#sheet').open) { closeSheet(); return true; } if (state && (view !== root() || sub !== 'overview')) { if (sub !== 'overview' && PLACE[view]) actions.sub('overview'); else go(root()); return true; } return false; };
 window.appSaved = (ok) => toast(ok ? 'File saved' : 'The file was not saved');
 window.appNotify = () => { if (state && !$('#sheet').open) render(); };
 
@@ -759,9 +818,10 @@ window.appBio = async (m) => {
   try { opened(await Vault.unlockRaw(m.secret)); } catch (e) { phone.bioForget(); render(); toast('Use your password this time.'); }
 };
 
-// A new day can start in either country while the app is open.
+// A new day can start in each country while the app is open.
+const days = () => places().map((p) => today(p)).join();
 let shown = '', used = Date.now(), hiddenAt = 0;
-function newDay() { if (!state || $('#sheet').open) return; const d = today('US') + today('IN'); if (d !== shown) { shown = d; Core.settle(state); render(); schedule(); } }
+function newDay() { if (!state || $('#sheet').open) return; const d = days(); if (d !== shown) { shown = d; Core.settle(state); render(); schedule(); } }
 ['pointerdown', 'keydown', 'wheel'].forEach((k) => document.addEventListener(k, () => { used = Date.now(); }, { passive: true }));
 function guard() { const now = Date.now(); if (spare && now - used > 3e5) { spare = null; if (!state) closeSheet(); } if (now - used > 3e5 || (hiddenAt && now - hiddenAt > 6e4)) lock(); }
 const offerTouch = () => { if (!state && Vault.exists && phone && phone.bioCan() && phone.bioHas()) phone.bioUnlock(); };
