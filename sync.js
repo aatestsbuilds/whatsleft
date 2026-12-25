@@ -54,7 +54,7 @@ window.Sync = (() => {
   }
   const send = (m) => { if (web) { webSend(m); return; } const s = JSON.stringify({ kind: 'google', ...m }); if (phone) phone.google(s); else pc.postMessage(s); };
   const show = () => { if (window.appSync) window.appSync(); };
-  const editing = () => document.querySelector('#sheet').open;
+  const editing = () => !!document.querySelector('dialog[open]');
 
   function drive(method, path, body = '', contentType = '') {
     return new Promise((done, fail) => {
@@ -77,7 +77,7 @@ window.Sync = (() => {
   };
   const who = () => drive('GET', '/drive/v3/about?fields=user(emailAddress)').then((t) => { info.email = JSON.parse(t).user.emailAddress; keep(); show(); }).catch(() => {});
 
-  const plain = (s) => { const c = Core.clean(JSON.parse(JSON.stringify(s))); ['tx', 'bills', 'cards', 'debts'].forEach((l) => c[l].sort((a, b) => a.id < b.id ? -1 : 1)); c.gone = Object.entries(c.gone).sort(); return JSON.stringify(c); };
+  const plain = (s) => { const c = Core.clean(JSON.parse(JSON.stringify(s))); Core.LISTS.forEach((l) => c[l].sort((a, b) => a.id < b.id ? -1 : 1)); c.gone = Object.entries(c.gone).sort(); return JSON.stringify(c); };
   const same = (a, b) => plain(a) === plain(b);
 
   async function run() {
@@ -99,7 +99,7 @@ window.Sync = (() => {
           // Two devices can start at the same moment; the oldest file is the one everybody uses.
           if (e.code === 'password' && f !== list[0]) continue;
           if (e.code === 'password') { locked = text; needs = true; return; }
-          throw new Error('The copy in Google Drive could not be read, so nothing was changed.');
+          throw new Error('The copy in Google Drive could not be read, so nothing was changed. If another device has a newer version of this app, update this one too.');
         }
       }
       needs = false; locked = null;

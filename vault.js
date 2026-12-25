@@ -65,7 +65,14 @@ window.Vault = (() => {
       return { state: await decrypt(f, k), wrap: f.wrap, adopt() { key = k; wrap = f.wrap; } };
     },
     isSealed: (text) => { try { parse(text); return true; } catch (e) { return false; } },
-    async change(old, password) { need(); await openWrap(wrap, old); const w = await makeWrap(key, password, wrap.kid); w.at = Math.max(w.at, wrap.at + 1); wrap = w; },
+    // Locks the open data key with a PIN, for pin.js, which locks it a second time with this device's own key.
+    async lockSecret(pin) { need(); return JSON.stringify(await makeWrap(key, pin, wrap.kid)); },
+    async openSecret(text, pin) { return b64(await C.exportKey('raw', await openWrap(JSON.parse(text), pin))); },
+    async openWith(password) { need(); await openWrap(wrap, password); }, // throws unless it is the current password
+    async isSecret(secret) { need(); return secret === b64(await C.exportKey('raw', key)); },
+    async change(old, password) { need(); await openWrap(wrap, old); await this.reset(password); },
+    // Sets a new password without the old one. Only for someone who just proved it is them another way.
+    async reset(password) { need(); const w = await makeWrap(key, password, wrap.kid); w.at = Math.max(w.at, wrap.at + 1); wrap = w; },
     lock() { key = null; wrap = null; },
     async erase() { key = null; wrap = null; await saving.catch(() => {}); localStorage.removeItem(STORE); }
   };
