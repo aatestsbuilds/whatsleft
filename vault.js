@@ -64,6 +64,11 @@ window.Vault = (() => {
       const k = await openWrap(f.wrap, password);
       return { state: await decrypt(f, k), wrap: f.wrap, adopt() { key = k; wrap = f.wrap; } };
     },
+    // Opens a file with the data key itself, as kept in the user's Drive when Google reset is on.
+    async readWith(text, secret) { const f = parse(text), k = await imported(bytes(secret)), state = await decrypt(f, k); return { state, adopt() { key = k; wrap = f.wrap; } }; },
+    // Does this key open what is saved on this device? Leaves the app locked.
+    async fits(secret) { try { await decrypt(parse(localStorage.getItem(STORE)), await imported(bytes(secret))); return true; } catch (e) { return false; } },
+    get kid() { return wrap ? wrap.kid : ''; },
     isSealed: (text) => { try { parse(text); return true; } catch (e) { return false; } },
     // Locks the open data key with a PIN, for pin.js, which locks it a second time with this device's own key.
     async lockSecret(pin) { need(); return JSON.stringify(await makeWrap(key, pin, wrap.kid)); },

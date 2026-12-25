@@ -269,9 +269,10 @@
   function merge(a, b) {
     const s = blank(), newer = (x, y) => !y ? x : !x ? y : x.at !== y.at ? (x.at > y.at ? x : y) : (JSON.stringify(x) >= JSON.stringify(y) ? x : y);
     [a, b].forEach((q) => Object.entries(q.gone).forEach(([k, v]) => { s.gone[k] = Math.max(v, s.gone[k] || 0); }));
+    // Untouched built-in accounts have at 0, so only a real entry in gone counts as a deletion.
     LISTS.forEach((l) => {
       const m = new Map(); [...a[l], ...b[l]].forEach((x) => m.set(x.id, newer(x, m.get(x.id))));
-      s[l] = [...m.values()].filter((x) => { if ((s.gone[x.id] || 0) >= x.at) return false; delete s.gone[x.id]; return true; }).map((x) => ({ ...x }));
+      s[l] = [...m.values()].filter((x) => { if (x.id in s.gone && s.gone[x.id] >= x.at) return false; delete s.gone[x.id]; return true; }).map((x) => ({ ...x }));
     });
     ['US', 'IN'].forEach((p) => { s.prefs[p] = { ...newer(a.prefs[p], b.prefs[p]) }; });
     return s;

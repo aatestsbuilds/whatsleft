@@ -4,11 +4,12 @@
    The Windows and Android apps do the sign-in and keep the Google key; this file never sees it.
    The web version (iPhone) gets a pass from Google that lasts an hour and only reaches this app's own hidden folder. */
 window.Sync = (() => {
-  const FLAG = 'whats-left-google', FILE = 'whats-left.json', app = window.GOOGLE || {};
+  const FLAG = 'whats-left-google', FILE = 'whats-left.json', SPARE = 'whats-left-reset-key.json', app = window.GOOGLE || {};
   const phone = window.AndroidApp || null, pc = window.chrome && window.chrome.webview || null;
   const web = !phone && !pc && !!app.web, AUTH = 'https://accounts.google.com/o/oauth2/v2/auth', API = 'https://www.googleapis.com';
   const SCOPE = 'https://www.googleapis.com/auth/drive.appdata', PASS = 'whats-left-pass', ASKED = 'whats-left-asked', RETRY = 'whats-left-retry';
   const waiting = {};
+  let proved = 0; // when someone signed in to Google by hand while this app was locked or empty. Opening the app clears it.
   let locked = null, needs = false; // a Drive copy that needs the other device's password
   let info = {}, count = 0, busy = false, again = false, error = '', timer;
   try { info = JSON.parse(localStorage.getItem(FLAG)) || {}; } catch (e) { /* start signed out */ }
@@ -29,7 +30,8 @@ window.Sync = (() => {
     if (!(q.get('scope') || '').includes(SCOPE)) { error = "Sign in again and allow access to the app's own data in Google Drive."; return; }
     sessionStorage.setItem(PASS, JSON.stringify({ token: q.get('access_token'), until: Date.now() + (Number(q.get('expires_in')) - 120) * 1000 }));
     if (!info.on) { info = { on: true, first: true }; keep(); }
-    if (!info.email) setTimeout(who);
+    if (!asked.quiet && (!Vault.exists || sessionStorage.getItem('whats-left-google-reset'))) proved = Date.now();
+    if (!info.email || !asked.quiet) setTimeout(who);
     soon(100);
   }
   // Renews the pass before the password is typed, because going to Google reloads the app. At most once in 10 minutes.
@@ -42,7 +44,7 @@ window.Sync = (() => {
   async function webDrive(m) {
     let status = 0, text = '';
     try {
-      const r = await fetch(API + m.path, { method: m.method, cache: 'no-store', credentials: 'omit', headers: { Authorization: 'Bearer ' + pass(), ...(m.contentType && { 'Content-Type': m.contentType }) }, ...(m.method !== 'GET' && { body: m.body }) });
+      const r = await fetch(API + m.path, { method: m.method, cache: 'no-store', credentials: 'omit', headers: { Authorization: 'Bearer ' + pass(), ...(m.contentType && { 'Content-Type': m.contentType }) }, ...(m.body && { body: m.body }) });
       text = await r.text(); status = r.status;
     } catch (e) { /* no connection */ }
     window.appGoogle({ type: 'drive', call: m.call, status, text });
@@ -71,14 +73,45 @@ window.Sync = (() => {
   }
   window.appGoogle = (m) => {
     if (m.type === 'drive') { if (waiting[m.call]) waiting[m.call](m); return; }
-    if (!m.ok) { error = m.error || 'Sign-in did not finish.'; show(); return; }
-    info = { on: true, first: true }; error = ''; keep(); show();
-    who(); run();
+    if (!m.ok) { error = m.error || 'Sign-in did not finish.'; show(); window.appSignedIn(false); return; }
+    info = { on: true, first: !(info.on && info.first === false) }; error = ''; proved = window.appState() ? 0 : Date.now(); keep(); show();
+    who(); if (!window.appSignedIn(true)) run();
   };
   const who = () => drive('GET', '/drive/v3/about?fields=user(emailAddress)').then((t) => { info.email = JSON.parse(t).user.emailAddress; keep(); show(); }).catch(() => {});
 
   const plain = (s) => { const c = Core.clean(JSON.parse(JSON.stringify(s))); Core.LISTS.forEach((l) => c[l].sort((a, b) => a.id < b.id ? -1 : 1)); c.gone = Object.entries(c.gone).sort(); return JSON.stringify(c); };
   const same = (a, b) => plain(a) === plain(b);
+
+  const files = async () => JSON.parse(await drive('GET', '/drive/v3/files?spaces=appDataFolder&pageSize=50&orderBy=createdTime&fields=files(id,name)&q=' + encodeURIComponent(`(name='${FILE}' or name='${SPARE}') and trashed=false`))).files;
+  const text = (f) => drive('GET', `/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
+  function create(name, body) {
+    const b = 'part' + Core.newId();
+    return drive('POST', '/upload/drive/v3/files?uploadType=multipart&fields=id', `--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ name, parents: ['appDataFolder'] })}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`, `multipart/related; boundary=${b}`);
+  }
+  /* Google reset. The spare key is the data key itself, kept in the app's hidden Drive folder only when the person
+     turns this on. Whoever can sign in to that Google account can then open the data. */
+  async function setSpare(on) {
+    if (web && !pass()) throw new Error('Reconnect to Google first.');
+    if (needs) throw new Error('First enter the password from your other device, under Sync my devices.');
+    const old = (await files()).filter((f) => f.name === SPARE);
+    if (on) await create(SPARE, JSON.stringify({ app: 'whats-left', kind: 'reset-key', kid: Vault.kid, key: await Vault.secret() }));
+    for (const f of old) await drive('DELETE', `/drive/v3/files/${encodeURIComponent(f.id)}`);
+    info.spare = on; keep();
+  }
+  // Finds the spare key that opens this account's data. Only after a sign-in made by hand in the last 10 minutes.
+  async function findSpare() {
+    if (Date.now() - proved > 6e5) throw new Error('Sign in to Google again.');
+    const all = await files(), main = all.filter((f) => f.name === FILE)[0], spares = all.filter((f) => f.name === SPARE);
+    if (!main) { api.signOut(); throw new Error('That Google account has no data from this app. Try again with the account you sync with.'); }
+    info.spare = spares.length > 0; keep();
+    if (!spares.length) throw new Error('Google reset was not turned on for this account, so Google cannot open your data. Try your PIN, or another device that still opens.');
+    const body = await text(main);
+    for (const f of spares) {
+      let key; try { key = JSON.parse(await text(f)).key; } catch (e) { if (!(e instanceof SyntaxError)) throw e; continue; }
+      try { const r = await Vault.readWith(body, key); return { key, ...r }; } catch (e) { /* made for older data */ }
+    }
+    throw new Error('The reset key in that Google account does not open its data.');
+  }
 
   async function run() {
     if (web && info.on && !pass()) { if (window.appState() && !error) { error = 'Reconnect to Google to keep syncing.'; show(); } return; }
@@ -87,18 +120,19 @@ window.Sync = (() => {
     if (editing()) { soon(5000); return; }
     busy = true;
     try {
-      const list = JSON.parse(await drive('GET', '/drive/v3/files?spaces=appDataFolder&pageSize=20&orderBy=createdTime&fields=files(id)&q=' + encodeURIComponent(`name='${FILE}' and trashed=false`))).files;
+      const all = await files(), list = all.filter((f) => f.name === FILE);
+      info.spare = all.some((f) => f.name === SPARE); keep();
       const copies = []; let wrapAt = 0;
       for (const f of list) {
-        const text = await drive('GET', `/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`);
+        const body = await text(f);
         try {
-          const r = await Vault.read(text); copies.push(r.state);
+          const r = await Vault.read(body); copies.push(r.state);
           if (f === list[0]) { wrapAt = r.wrap.at; if (wrapAt > Vault.wrapAt) { r.adopt(); if (window.appState()) await Vault.save(window.appState()); } }
         } catch (e) {
           if (e.code === 'locked' || (Vault.exists && !Vault.open)) return;
           // Two devices can start at the same moment; the oldest file is the one everybody uses.
           if (e.code === 'password' && f !== list[0]) continue;
-          if (e.code === 'password') { locked = text; needs = true; return; }
+          if (e.code === 'password') { locked = body; needs = true; return; }
           throw new Error('The copy in Google Drive could not be read, so nothing was changed. If another device has a newer version of this app, update this one too.');
         }
       }
@@ -112,10 +146,7 @@ window.Sync = (() => {
         if (!remote || !same(copies[0], next) || Vault.wrapAt > wrapAt) {
           const body = await Vault.seal(next);
           if (list.length) await drive('PATCH', `/upload/drive/v3/files/${encodeURIComponent(list[0].id)}?uploadType=media`, body, 'application/json');
-          else {
-            const b = 'part' + Core.newId();
-            await drive('POST', '/upload/drive/v3/files?uploadType=multipart&fields=id', `--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ name: FILE, parents: ['appDataFolder'] })}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`, `multipart/related; boundary=${b}`);
-          }
+          else await create(FILE, body);
         }
         info.first = false;
       }
@@ -138,13 +169,15 @@ window.Sync = (() => {
 
   if (web) { arrive(); if (Vault.exists) window.addEventListener('load', wake); }
   const can = !!(phone || pc || web);
-  return {
-    soon, run, join, get needs() { return needs; }, get on() { return !!info.on; }, get ready() { return can && !!(web ? app.web : app.id); },
+  const api = {
+    soon, run, join, setSpare, findSpare, get fresh() { return Date.now() - proved < 6e5; }, get spare() { return info.spare; },
+    done() { proved = 0; needs = false; locked = null; }, opened() { proved = 0; }, get needs() { return needs; }, get on() { return !!info.on; }, get ready() { return can && !!(web ? app.web : app.id); },
     signIn() { error = ''; send({ type: 'signin', id: app.id, secret: app.secret }); },
     get stale() { return web && !!info.on && !pass(); }, wake,
     async reconnect() { await Vault.saved().catch(() => {}); visit('select_account'); },
-    signOut() { send({ type: 'signout' }); info = {}; error = ''; needs = false; locked = null; keep(); show(); },
+    signOut() { send({ type: 'signout' }); proved = 0; info = {}; error = ''; needs = false; locked = null; keep(); show(); },
     status: () => ({ error, email: info.email || '', last: info.last || 0 }),
     why: () => !can ? 'Syncing needs a one-time Google setup first.' : !app.id ? 'Syncing needs a one-time Google setup first.' : ''
   };
+  return api;
 })();

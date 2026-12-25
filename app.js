@@ -1,5 +1,5 @@
 'use strict';
-const KEY = 'whats-left-v1', CHECKED = 'whats-left-checked', NOPIN = 'whats-left-no-pin';
+const KEY = 'whats-left-v1', CHECKED = 'whats-left-checked', RESET = 'whats-left-google-reset', NOPIN = 'whats-left-no-pin';
 const PLACE = Core.PLACES;
 const EXPENSE = ['Food', 'Groceries', 'Transport', 'Shopping', 'Health', 'Fun', 'Family', 'Bills', 'Other'];
 const INCOME = ['Salary', 'Business', 'Freelance', 'Gift', 'Refund', 'Other income'];
@@ -20,14 +20,14 @@ const phone = window.AndroidApp || null, pc = window.chrome && window.chrome.web
 const apple = !phone && !pc && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 
-let state = null, view = 'home', step = 'welcome', sub = 'overview', filter = 'all', find = '', soonOnly = true, usePassword = false, resetting = false, ym = null, toastTimer, formSave = null;
+let state = null, view = 'home', step = 'welcome', sub = 'overview', filter = 'all', find = '', soonOnly = true, usePassword = false, resetting = false, spare = null, askedGoogle = false, updateTo = '', ym = null, toastTimer, formSave = null;
 const country = () => view === 'IN' ? 'IN' : 'US';
 
 /* ---------- storage and lock ---------- */
 // Data saved before the password was added. It is encrypted and removed as soon as a password is chosen.
 function oldData() { try { const t = localStorage.getItem(KEY); return t ? Core.clean(JSON.parse(t)) : null; } catch (e) { return null; } }
 const save = () => Vault.save(state).catch(() => toast('Could not save the last change. This device may be out of storage.'));
-function opened(s) { state = Core.settle(s); shown = today('US') + today('IN'); used = Date.now(); render(); schedule(); tick(); getRate(); Sync.soon(0); }
+function opened(s) { Sync.opened(); askedGoogle = false; sessionStorage.removeItem(RESET); state = Core.settle(s); shown = today('US') + today('IN'); used = Date.now(); render(); schedule(); tick(); getRate(); Sync.soon(0); }
 function lock() {
   if (!state || !Vault.exists) return;
   answer(false); $('#ask').innerHTML = ''; tipBox.hidden = true; tipBox.textContent = ''; find = ''; usePassword = false; resetting = false;
@@ -78,7 +78,7 @@ window.appApply = (next) => {
   state = next; save();
   if (fresh) { view = 'home'; opened(state); } else { Core.settle(state); render(); schedule(); }
 };
-window.appSync = () => { if (!state) { const el = $('#sync-note'); if (el) el.textContent = Sync.status().error || (Sync.on ? 'Signed in. Looking for your data.' : ''); if (el && Sync.on && !Sync.needs && Sync.status().last) { step = 'password'; render(); } if (Sync.needs && !Vault.exists && !$('#sheet').open) joinForm(); } else if (view === 'more' && !document.querySelector('dialog[open]') && !$('#main').contains(document.activeElement)) render(); };
+window.appSync = () => { if (!state) { const el = $('#sync-note'); if (el) el.textContent = Sync.status().error || (Sync.on ? 'Signed in. Looking for your data.' : ''); if (el && Sync.on && !Sync.needs && Sync.status().last) { step = 'password'; render(); } if (Sync.needs && !Vault.exists && !$('#sheet').open && !askedGoogle && !spare) joinForm(); } else if (view === 'more' && !document.querySelector('dialog[open]') && !$('#main').contains(document.activeElement)) render(); };
 
 /* ---------- formatting ---------- */
 const money = (minor, place = country()) => new Intl.NumberFormat(place === 'IN' ? 'en-IN' : 'en-US',
@@ -214,6 +214,7 @@ function securityCard() {
     <button class="btn ${Pin.on ? '' : 'main '}wide" data-act="pin">${Pin.on ? 'Change or remove PIN' : 'Set a 4-digit PIN'}</button><p></p>
     <div class="pair"><button class="btn main" data-act="lock">Lock now</button><button class="btn" data-act="password">Change password</button></div>
     ${Pin.on || (finger && phone.bioHas()) ? '<p></p><button class="btn wide" data-act="reset-password">Reset password without the old one</button>' : ''}
+    ${!Sync.ready ? '' : Sync.on ? `<p></p><button class="btn wide" data-act="google-switch">${Sync.spare ? 'Turn off Google reset' : 'Turn on Google reset'}</button><p class="soft small">${Sync.spare ? 'On. If you forget your password, you can sign in to Google and set a new one.' : 'Off. Turn it on to be able to reset a forgotten password by signing in to Google.'}</p>` : '<p class="soft small">Sign in to Google below to be able to reset a forgotten password with your Google account.</p>'}
     ${finger ? `<p></p><button class="btn wide" data-act="finger">${phone.bioHas() ? 'Turn off fingerprint unlock' : 'Unlock with fingerprint'}</button>` : ''}</section>`;
 }
 const stampText = (ms) => new Date(ms).toLocaleString('en-US', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -229,7 +230,7 @@ const screens = {
     const place = (p) => `<button class="card place" data-act="go" data-v="${p}"><span class="top"><strong>${PLACE[p].name}</strong><span class="link">Open</span></span>
       <span><span class="soft">Have</span><b>${minus(t[p].have, p)}</b></span><span><span class="soft">Owe</span><b>${minus(t[p].owed, p)}</b></span><span><span class="soft">Left</span><b class="${t[p].left < 0 ? 'bad' : ''}">${minus(t[p].left, p)}</b></span></button>`;
     const late = t.US.overdue + t.IN.overdue;
-    return `<h1>Home</h1>
+    return `<h1>Home</h1>${updateCard()}
     <div class="totals ratebar"><div><b>${rate ? `1 USD = ${money(Math.round(rate.value * 100), 'IN')}` : 'Getting the live rate'}</b><span class="soft small">${rate ? `Updated ${stampText(rate.time)}, ${rate.source}` : 'Until it arrives, US and India amounts are side by side, not added together.'}</span></div><button class="link" data-act="rate">Refresh</button></div>
     ${card('have', 'What I have', `Banks and cash${t.US.held || t.IN.held ? `. On hold, not counted: ${[['US', t.US.held], ['IN', t.IN.held]].filter((x) => x[1]).map(([p, n]) => money(n, p)).join(' and ')}` : ''}`)}${card('owed', 'What I owe', `Cards, bills and loans due in the next 30 days${late ? `, <span class="bad">${late} overdue</span>` : ''}`)}${card('left', 'What\'s left')}
     ${Pin.on || localStorage.getItem(NOPIN) ? '' : '<section class="card"><h2>Open faster with a PIN</h2><p class="soft">Use 4 digits on this device instead of your long password.</p><div class="pair"><button class="btn main" data-act="pin">Set a PIN</button><button class="btn" data-act="no-pin">Not now</button></div></section>'}
@@ -239,7 +240,7 @@ const screens = {
   },
   US: placeScreen, IN: placeScreen, analysis: analysisScreen,
   more() {
-    const next = Core.reminders(state, Date.now(), 5), ok = canNotify();
+    const next = Core.reminders(state).filter((r) => r.amount > 0).slice(0, 5), ok = canNotify();
     const clock = (p) => `<label>${PLACE[p].name}: remind me at<input type="time" data-pref="remindAt" data-place="${p}" value="${state.prefs[p].remindAt}"></label>`;
     return `<h1>Settings</h1>
     <section class="card"><h2>Reminders</h2>
@@ -248,16 +249,16 @@ const screens = {
       ${clock('US')}<label>US time zone<select data-pref="tz" data-place="US">${pairs([...Object.entries(ZONES), ...(ZONES[state.prefs.US.tz] ? [] : [[state.prefs.US.tz, state.prefs.US.tz]])], state.prefs.US.tz)}</select></label>
       ${clock('IN')}<p class="soft small">That is ${new Date(Core.moment(today('IN'), state.prefs.IN.remindAt, state.prefs.IN.tz)).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', weekday: 'short', timeZone: state.prefs.US.tz })} where you are in the US, for ${local(today('IN')).toLocaleDateString('en-US', { weekday: 'long' })} in India.</p>
       ${apple ? '<button class="btn wide" data-act="calendar">Add due dates to my calendar</button><p class="soft small">Adds the next 90 days, with names and dates but no amounts. Calendar entries are not encrypted, and do not change when you pay a bill here.</p>' : ''}</section>
-    ${head('Coming up')}${next.length ? `<ul class="list">${next.map((r) => `<li><span class="plain"><span>${esc(say(r)[0])}<br><span class="soft small">${esc(say(r)[1])}</span></span><span class="soft small">${new Date(r.at).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></span></li>`).join('')}</ul>` : empty('Choose reminder days on a bill, card or loan and they will show here.')}
+    ${head('Coming up')}${next.length ? `<ul class="list">${next.map((r) => `<li><span class="plain"><span>${esc(say(r)[0])}<br><span class="soft small">${esc(say(r)[1])}</span></span><span class="soft small">${new Date(r.at).toLocaleString('en-US', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></span></li>`).join('')}</ul>` : empty('Nothing due has a reminder coming up. Choose reminder days on a bill, card or loan and it will show here.')}
     ${securityCard()}${syncCard()}
     <section class="card"><h2>Backup</h2><p class="soft">An encrypted file with both countries, cards, bills and loans. Opening it on another device can combine the two.</p>
       <div class="pair"><button class="btn main" data-act="export">Save backup</button><button class="btn" data-act="import">Open backup</button></div></section>
-    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.0${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
+    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.1${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
   }
 };
 const secretField = (label, name, auto) => `<label>${label}<input type="password" name="${name}" autocomplete="${auto}" maxlength="200"></label>`;
 const pinField = (label, name) => `<label>${label}<input type="password" class="pin" name="${name}" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="4"></label>`;
-const newFields = () => secretField('Create a password', 'password', 'new-password') + secretField('Type it again', 'again', 'new-password') + '<p class="soft small">Use at least 10 characters. If you forget it, nobody can recover your data, so write it down somewhere safe.</p>';
+const newFields = () => secretField('Create a password', 'password', 'new-password') + secretField('Type it again', 'again', 'new-password') + '<p class="soft small">Use at least 10 characters. Write it down somewhere safe: we cannot look it up or send it to you.</p>';
 const form = (id, body, button) => `<form id="${id}" novalidate>${body}<div class="err" role="alert"></div><button class="btn main wide">${button}</button></form>`;
 // What shows before the app is open: locked, choosing a password for older data, or first use.
 function gate() {
@@ -274,11 +275,19 @@ function gate() {
     <button class="btn main wide" data-act="begin">Get started</button>${Sync.ready ? '<button class="btn wide" data-act="signin">Sign in with Google</button>' : ''}
     <button class="link" data-act="import">I have a backup file</button><p class="soft" id="sync-note" role="status"></p></div>`;
 }
+const canUpdate = () => !!pc || !!(phone && phone.updateCan && phone.updateCan());
+const updateCard = () => updateTo ? `<section class="card"><h2>Version ${esc(updateTo)} is ready</h2><p class="soft">${pc ? 'The app closes and opens again. If you skip this, it updates the next time you open it.' : 'The app closes while it updates. Open it again afterwards. Android may ask you to confirm.'} Your data stays.</p><button class="btn main wide" data-act="update">Update now</button></section>` : '';
+// Called by the Android and Windows apps. The iPhone version updates itself through sw.js.
+window.appUpdate = (version, error) => {
+  if (error) { toast(error); return; }
+  if (!version) { toast('You have the latest version'); return; }
+  updateTo = version; if (!document.querySelector('dialog[open]') && !document.activeElement.matches('#main input, #main select')) render();
+};
 function render() {
   document.body.classList.toggle('ready', !!state);
   if (!state) {
     $('#nav').innerHTML = '';
-    $('#main').innerHTML = gate();
+    $('#main').innerHTML = gate() + updateCard();
     return;
   }
   $('#nav').innerHTML = '<div class="brand">What\'s Left</div>' + NAV.map(([v, l]) =>
@@ -513,7 +522,7 @@ function debtForm(dir, x) {
 }
 function joinForm() {
   sheet('Password from your other device', '<p class="soft">Google Drive already has your data. Enter the password you use on your other device. This device will use the same one from now on.</p>' + secretField('Password', 'password', 'current-password'),
-    async (d) => { const had = !!state; await Sync.join(d.password); Pin.forget(); if (phone) phone.bioForget(); return () => toast(had ? 'Combined with your other device' : 'Your data is here'); }, 'Open my data');
+    async (d) => { const had = !!state; await Sync.join(d.password); Pin.forget(); if (phone) phone.bioForget(); return () => toast(had ? 'Combined with your other device' : 'Your data is here'); }, 'Open my data', '<p></p><button type="button" class="link" data-act="google-reset">I forgot it. Reset with Google</button>');
 }
 function passwordForm() {
   sheet('Change password', secretField('Current password', 'old', 'current-password') + secretField('New password', 'password', 'new-password') + secretField('Type it again', 'again', 'new-password') + '<p class="soft small">Your other synced devices switch to the new password after they next sync.</p>',
@@ -530,14 +539,54 @@ async function applyReset(d) {
 function resetForm() {
   sheet('Reset password', (resetting ? '<p class="soft">Your fingerprint was accepted.</p>' : pinField('Your 4-digit PIN', 'pin')) + newFields() + '<p class="soft small">Your other synced devices switch to the new password after they next sync.</p>', applyReset, 'Set new password');
 }
-function startReset() {
-  if (Pin.on) { resetting = false; resetForm(); } else { resetting = true; phone.bioUnlock(); }
+const touchOn = () => !!phone && phone.bioCan() && phone.bioHas();
+function resetBy(way) {
+  if (way === 'google') googleReset(); else if (way === 'none') eraseForm();
+  else if (way === 'pin') { resetting = false; resetForm(); } else { resetting = true; phone.bioUnlock(); }
+}
+const startReset = () => resetBy(Pin.on ? 'pin' : 'touch');
+// Always asks for a new Google sign-in, so the one already saved on a lost phone is not enough.
+function googleReset() {
+  closeSheet(); if (state) return;
+  if (Sync.fresh) { askedGoogle = true; findSpare(); return; }
+  askedGoogle = true; sessionStorage.setItem(RESET, '1'); Sync.signIn(); toast('Sign in to Google, then come back here.');
+}
+async function findSpare() {
+  toast('Checking your Google account');
+  try {
+    const s = await Sync.findSpare(); if (state) return;
+    if (Vault.exists && !await Vault.fits(s.key)) { Sync.signOut(); throw new Error('That Google account belongs to different data than this device. Try again with the account you sync with.'); }
+    spare = s; used = Date.now(); $('#toast').textContent = '';
+    sheet('Set a new password', '<p class="soft">Google confirmed it is you.</p>' + newFields() + '<p class="soft small">Your other synced devices switch to the new password after they next sync.</p>', async (d) => {
+      newPassword(d.password, d.again); if (!spare) throw new Error('This took too long. Start again.');
+      const s = spare;
+      if (Vault.exists) opened(await Vault.unlockRaw(s.key)); else { s.adopt(); Pin.forget(); window.appApply(s.state); }
+      await Vault.reset(d.password); await save(); spare = null; Sync.done();
+      return () => { toast('Your password was changed'); Sync.soon(0); };
+    }, 'Set new password');
+  } catch (e) { if (!state) sheet('Reset with Google', `<p>${esc(e.message)}</p>`, () => () => {}, 'OK'); }
+  finally { askedGoogle = false; }
+}
+// Called by sync.js after every sign-in. True means a password reset is taking over.
+window.appSignedIn = (ok) => {
+  if (!askedGoogle) return false;
+  sessionStorage.removeItem(RESET); if (ok && !state) { findSpare(); return true; }
+  askedGoogle = false; if (!ok) toast(Sync.status().error); return false;
+};
+async function googleSwitch() {
+  const on = !Sync.spare;
+  if (Sync.stale) { toast('Tap Reconnect under Sync my devices first.'); return; }
+  if (on && !await ask('Turn on Google reset?', [], 'Turn on', false, 'If you forget your password, signing in to your Google account will let you set a new one. For this, a spare key is kept in the hidden app folder of your Google Drive. Anyone who can get into your Google account, or use your unlocked phone where it is signed in, could then open your data here. Turn on 2-step verification for your Google account first.')) return;
+  if (!on && !await ask('Turn off Google reset?', [], 'Turn off', true, 'The spare key is deleted from your Google Drive. If you forget your password, only your PIN or fingerprint can reset it.')) return;
+  if (!state) return;
+  try { await Sync.setSpare(on); toast(on ? 'Google reset is on' : 'Google reset is off'); } catch (e) { toast(e.message); }
+  if (state && view === 'more') render();
 }
 function forgotForm() {
-  const can = Pin.on || (phone && phone.bioCan() && phone.bioHas());
-  if (can) { startReset(); if ($('#sheet').open) $('#sheet form').insertAdjacentHTML('beforeend', '<p></p><button type="button" class="link" data-act="no-way">I do not know the PIN either</button>'); } else eraseForm();
+  const ways = [Pin.on && ['pin', 'My 4-digit PIN'], touchOn() && ['touch', 'My fingerprint'], Sync.ready && ['google', 'My Google account, if I turned that on']].filter(Boolean);
+  if (ways.length) sheet('Reset password', select('How do you want to show it is you?', 'way', pairs([...ways, ['none', 'None of these']])), (d) => () => resetBy(d.way), 'Continue'); else eraseForm();
 }
-const eraseForm = () => sheet('Forgot your password?', '<p>Without the password, a PIN or a fingerprint, nobody can open this data. If another device still opens and syncs with Google, set a PIN there in Settings and choose Reset password. Then erase this device, sign in to Google again and use the new password: your data comes back.</p><p>Erasing removes the data from this device only. If you never synced or saved a backup, it is gone.</p>', () => sure('Erase this device?', [], 'Erase', erase), 'Erase this device');
+const eraseForm = () => sheet('Forgot your password?', '<p>Without the password, a PIN, a fingerprint or Google reset, nobody can open this data. If another device still opens and syncs with Google, set a PIN there in Settings and choose Reset password. Then erase this device, sign in to Google again and use the new password: your data comes back.</p><p>Erasing removes the data from this device only. If you never synced or saved a backup, it is gone.</p>', () => sure('Erase this device?', [], 'Erase', erase), 'Erase this device');
 function pinForm() {
   sheet(Pin.on ? 'Change PIN' : 'Set a 4-digit PIN', '<p class="soft">It opens the app on this device only. After 5 wrong tries it is removed and your password is needed, so keep the password safe.</p>' + (Pin.on ? pinField('Current PIN', 'old') : secretField('Your password', 'old', 'current-password')) + pinField('New PIN', 'pin') + pinField('Type it again', 'again'),
     async (d) => {
@@ -631,7 +680,8 @@ const actions = {
   go, close: closeSheet, ask: (v) => answer(v === 'yes'), notify: askNotify, rate: () => getRate(true), join: joinForm, lock, password: passwordForm, touch: () => phone.bioUnlock(),
   finger: async () => { if (phone.bioHas()) { phone.bioForget(); render(); } else phone.bioSave(await Vault.secret()); },
   begin: () => { step = 'password'; render(); $('#main input').focus(); }, welcome: () => { step = 'welcome'; render(); },
-  forgot: forgotForm, 'no-way': () => { if (phone && phone.bioCan() && phone.bioHas()) { closeSheet(); resetting = true; phone.bioUnlock(); } else eraseForm(); }, 'reset-password': startReset, pin: pinForm, 'no-pin': () => { localStorage.setItem(NOPIN, '1'); render(); toast('You can set one later in Settings'); },
+  forgot: forgotForm, update: async () => { if (state) await Vault.saved().catch(() => {}); if (pc) pc.postMessage(JSON.stringify({ kind: 'update' })); else if (phone) phone.updateNow(); }, 'update-look': () => { toast('Checking'); if (pc) pc.postMessage(JSON.stringify({ kind: 'look' })); else phone.updateLook(); },
+  'google-reset': googleReset, 'google-switch': googleSwitch, 'reset-password': startReset, pin: pinForm, 'no-pin': () => { localStorage.setItem(NOPIN, '1'); render(); toast('You can set one later in Settings'); },
   'use-password': () => { usePassword = true; render(); $('#main input').focus(); }, 'use-pin': () => { usePassword = false; render(); $('#main input').focus(); },
   'del-pin': async () => { if (!await ask('Remove your PIN?', [], 'Remove', true, 'You will need your full password to open the app here.')) return; Pin.forget(); closeSheet(); render(); toast('PIN removed'); },
   'add-bank': () => bankForm(), 'edit-bank': (_, id) => bankForm(get('banks', id)), 'add-hold': () => holdForm(), 'edit-hold': (_, id) => holdForm(get('holds', id)), 'give-hold': (_, id) => giveForm(get('holds', id)), move: () => moveForm(), budget: budgetForm,
@@ -713,7 +763,7 @@ window.appBio = async (m) => {
 let shown = '', used = Date.now(), hiddenAt = 0;
 function newDay() { if (!state || $('#sheet').open) return; const d = today('US') + today('IN'); if (d !== shown) { shown = d; Core.settle(state); render(); schedule(); } }
 ['pointerdown', 'keydown', 'wheel'].forEach((k) => document.addEventListener(k, () => { used = Date.now(); }, { passive: true }));
-function guard() { const now = Date.now(); if (now - used > 3e5 || (hiddenAt && now - hiddenAt > 6e4)) lock(); }
+function guard() { const now = Date.now(); if (spare && now - used > 3e5) { spare = null; if (!state) closeSheet(); } if (now - used > 3e5 || (hiddenAt && now - hiddenAt > 6e4)) lock(); }
 const offerTouch = () => { if (!state && Vault.exists && phone && phone.bioCan() && phone.bioHas()) phone.bioUnlock(); };
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); return; }
@@ -722,7 +772,9 @@ document.addEventListener('visibilitychange', () => {
 });
 setInterval(() => { guard(); newDay(); tick(); getRate(); }, 15000);
 
-render(); offerTouch();
+render();
+// Back from Google on the iPhone version, in the middle of a password reset.
+if (sessionStorage.getItem(RESET)) { sessionStorage.removeItem(RESET); if (Sync.fresh) { askedGoogle = true; findSpare(); } else if (Sync.status().error) toast(Sync.status().error); } else offerTouch();
 const web = /^http/.test(location.protocol) && !pc;
 if ('serviceWorker' in navigator && web) navigator.serviceWorker.register('sw.js').catch(() => {});
 if (navigator.storage && navigator.storage.persist && web) navigator.storage.persist().catch(() => {});
