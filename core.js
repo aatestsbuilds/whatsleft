@@ -141,6 +141,8 @@ VN,Vietnam,VND,Asia/Ho_Chi_Minh
 ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currency, tz] = l.split(','); return [code, { name, short: { US: 'US', GB: 'UK', AE: 'UAE' }[code] || name, currency, tz }]; }));
   const isPlace = (v) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(PLACES, v);
   const LISTS = ['tx', 'bills', 'cards', 'debts', 'banks', 'holds'];
+  // `groups` holds only the keys to each shared group, and no country. The group's own contents are never in here.
+  const ALL = [...LISTS, 'groups'];
   const REMIND = [30, 20, 10, 7, 5, 3, 1, 0];
   const MAX = 1e13;
   const pad = (n) => String(n).padStart(2, '0');
@@ -195,7 +197,7 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
   const pref = (tz) => ({ horizon: '30', tz, remindAt: '09:00', budget: 0, at: 0 });
   // Gives each of these countries its settings and its two accounts, if it has none yet.
   const ensure = (s, list) => { list.forEach((p) => { if (!s.prefs[p]) s.prefs[p] = pref(PLACES[p].tz); builtIn(p).forEach((b) => { if (!s.banks.some((x) => x.id === b.id)) s.banks.push(b); }); }); return s; };
-  const blank = (list = ['US', 'IN']) => ensure({ version: 4, places: { list: [...list], at: 0 }, tx: [], bills: [], cards: [], debts: [], banks: [], holds: [], prefs: {}, gone: {} }, list);
+  const blank = (list = ['US', 'IN']) => ensure({ version: 4, places: { list: [...list], at: 0 }, tx: [], bills: [], cards: [], debts: [], banks: [], holds: [], groups: [], prefs: {}, gone: {} }, list);
   const choose = (s, list) => { s.places.list = [...new Set(list)].filter(isPlace).slice(0, 2); return ensure(s, s.places.list); };
   const now = (s, place, ms) => todayIn(s.prefs[place].tz, ms);
   const byId = (s, list, id) => s[list].find((x) => x.id === id);
@@ -374,7 +376,7 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
   // Marks what changed between two states, so another device can tell which copy is newer.
   function stamp(before, after, ms = Date.now()) {
     const bare = (x) => JSON.stringify({ ...x, at: 0 });
-    LISTS.forEach((l) => {
+    ALL.forEach((l) => {
       const old = new Map(((before && before[l]) || []).map((x) => [x.id, x]));
       after[l].forEach((x) => { const o = old.get(x.id); if (!o || bare(o) !== bare(x)) x.at = Math.max(ms, (o ? o.at : 0) + 1, (after.gone[x.id] || 0) + 1); delete after.gone[x.id]; old.delete(x.id); });
       old.forEach((o) => { after.gone[o.id] = Math.max(ms, o.at + 1); });
@@ -385,7 +387,7 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
   }
   // Takes back only what one change did, so anything that arrived from another device since then stays.
   function revert(s, before, after) {
-    LISTS.forEach((l) => {
+    ALL.forEach((l) => {
       const b = new Map(before[l].map((x) => [x.id, x])), a = new Map(after[l].map((x) => [x.id, x]));
       new Set([...b.keys(), ...a.keys()]).forEach((id) => {
         if (JSON.stringify(b.get(id)) === JSON.stringify(a.get(id))) return;
@@ -419,7 +421,7 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     const s = blank([]), newer = (x, y) => !y ? x : !x ? y : x.at !== y.at ? (x.at > y.at ? x : y) : (JSON.stringify(x) >= JSON.stringify(y) ? x : y);
     [a, b].forEach((q) => Object.entries(q.gone).forEach(([k, v]) => { s.gone[k] = Math.max(v, s.gone[k] || 0); }));
     // Untouched built-in accounts have at 0, so only a real entry in gone counts as a deletion.
-    LISTS.forEach((l) => {
+    ALL.forEach((l) => {
       const m = new Map(); [...a[l], ...b[l]].forEach((x) => m.set(x.id, newer(x, m.get(x.id))));
       s[l] = [...m.values()].filter((x) => { if (x.id in s.gone && s.gone[x.id] >= x.at) return false; delete s.gone[x.id]; return true; }).map((x) => ({ ...x }));
     });
@@ -491,9 +493,11 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     s.banks = raw.banks.map((b) => ({ ...base(b), name: str(b.name, 60), kind: one(b.kind, ['bank', 'cash']), opening: amt(b.opening, true) }));
     ensure(s, Object.keys(s.prefs));
     s.holds = raw.holds.map((h) => ({ ...base(h), name: str(h.name, 60), kind: one(h.kind, ['someone', 'minimum', 'other']), amount: amt(h.amount), bankId: str(h.bankId, 40), note: str(h.note, 80) }));
+    // Older versions have no groups and leave them out. The version number stays, so those devices keep syncing meanwhile.
+    s.groups = (Array.isArray(raw.groups) ? raw.groups : []).map((g) => g && /^[\w-]{20}$/.test(g.id) && /^[\w-]{43}$/.test(g.key) ? { id: g.id, at: at(g.at), key: g.key, uid: str(g.uid, 40), pass: str(g.pass, 3000) } : fail());
     Object.entries(raw.gone || {}).forEach(([k, v]) => { if (k !== '__proto__' && at(v)) s.gone[k.slice(0, 40)] = v; });
     return s;
   }
 
-  root.Core = { PLACES, choose, REMIND, newId, isDate, addDays, addMonths, LISTS, monthEnd, todayIn, moment, parseAmount, blank, now, byId, main, cash, bankOf, plus, balance, free, heldIn, held, holdLeft, have, setBalance, giveHold, cardNow, limits, analyse, cardOwed, debtLeft, settle, occurrences, summary, totals, month, payBill, payCard, payDebt, addDebt, deleteTx, reminders, stamp, revert, join, merge, clean };
+  root.Core = { PLACES, choose, REMIND, newId, isDate, addDays, addMonths, LISTS, ALL, monthEnd, todayIn, moment, parseAmount, blank, now, byId, main, cash, bankOf, plus, balance, free, heldIn, held, holdLeft, have, setBalance, giveHold, cardNow, limits, analyse, cardOwed, debtLeft, settle, occurrences, summary, totals, month, payBill, payCard, payDebt, addDebt, deleteTx, reminders, stamp, revert, join, merge, clean };
 })(typeof window === 'undefined' ? globalThis : window);

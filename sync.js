@@ -79,7 +79,7 @@ window.Sync = (() => {
   };
   const who = () => drive('GET', '/drive/v3/about?fields=user(emailAddress)').then((t) => { info.email = JSON.parse(t).user.emailAddress; keep(); show(); }).catch(() => {});
 
-  const plain = (s) => { const c = Core.clean(JSON.parse(JSON.stringify(s))); Core.LISTS.forEach((l) => c[l].sort((a, b) => a.id < b.id ? -1 : 1)); c.gone = Object.entries(c.gone).sort(); return JSON.stringify(c); };
+  const plain = (s) => { const c = Core.clean(JSON.parse(JSON.stringify(s))); Core.ALL.forEach((l) => c[l].sort((a, b) => a.id < b.id ? -1 : 1)); c.gone = Object.entries(c.gone).sort(); return JSON.stringify(c); };
   const same = (a, b) => plain(a) === plain(b);
 
   const files = async () => JSON.parse(await drive('GET', '/drive/v3/files?spaces=appDataFolder&pageSize=50&orderBy=createdTime&fields=files(id,name)&q=' + encodeURIComponent(`(name='${FILE}' or name='${SPARE}') and trashed=false`))).files;

@@ -17,6 +17,7 @@ const ZONES = {
   ES: { 'Europe/Madrid': 'Mainland', 'Atlantic/Canary': 'Canary Islands' }, PT: { 'Europe/Lisbon': 'Mainland', 'Atlantic/Azores': 'Azores' }
 };
 const ICONS = {
+  groups: '<circle cx="9" cy="8" r="3.4"/><path d="M2.5 20c0-4 2.8-6 6.5-6s6.5 2 6.5 6M16 5.2a3.2 3.2 0 0 1 0 5.8M18 14.4c2.3.7 3.6 2.6 3.6 5.6"/>',
   analysis: '<path d="M4 20h16M7 16v-5M12 16V5M17 16V9"/>',
   home: '<path d="M3 11l9-7 9 7v9H3zM10 20v-6h4v6"/>', more: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4"/>'
 };
@@ -33,7 +34,7 @@ let state = null, view = 'home', step = 'welcome', sub = 'overview', filter = 'a
 const places = () => state.places.list, solo = () => places().length === 1, root = () => solo() ? places()[0] : 'home';
 const country = () => places().includes(view) ? view : places()[0];
 const inPlace = (p) => `in ${['US', 'GB', 'AE', 'NL', 'PH', 'BS', 'MV', 'DO', 'SC'].includes(p) ? 'the ' : ''}${PLACE[p].name}`;
-const nav = () => [...(solo() ? [[root(), 'Home', ICONS.home]] : [['home', 'Home', ICONS.home], ...places().map((p) => { const s = symbol(p); return [p, PLACE[p].short, `<text x="12" y="${s.length > 1 ? 15.5 : 16.5}"${s.length > 1 ? ' class="long"' : ''}>${esc(s.slice(0, 3))}</text>`]; })]), ['analysis', 'Analysis', ICONS.analysis], ['more', 'Settings', ICONS.more]];
+const nav = () => [...(solo() ? [[root(), 'Home', ICONS.home]] : [['home', 'Home', ICONS.home], ...places().map((p) => { const s = symbol(p); return [p, PLACE[p].short, `<text x="12" y="${s.length > 1 ? 15.5 : 16.5}"${s.length > 1 ? ' class="long"' : ''}>${esc(s.slice(0, 3))}</text>`]; })]), ['groups', 'Groups', ICONS.groups], ['analysis', 'Analysis', ICONS.analysis], ['more', 'Settings', ICONS.more]];
 const countryList = Object.entries(PLACE).map(([k, v]) => [k, v.name]).sort((a, b) => a[1].localeCompare(b[1]));
 // A first guess for a new person, from the device's time zone, then its language.
 function guessPlace() {
@@ -59,13 +60,13 @@ function countriesForm() {
 // Data saved before the password was added. It is encrypted and removed as soon as a password is chosen.
 function oldData() { try { const t = localStorage.getItem(KEY); return t ? Core.clean(JSON.parse(t)) : null; } catch (e) { return null; } }
 const save = () => Vault.save(state).catch(() => toast('Could not save the last change. This device may be out of storage.'));
-function opened(s) { Sync.opened(); askedGoogle = false; sessionStorage.removeItem(RESET); state = Core.settle(s); shown = days(); used = Date.now(); render(); schedule(); tick(); getRate(); Sync.soon(0); }
+function opened(s) { Sync.opened(); askedGoogle = false; sessionStorage.removeItem(RESET); state = Core.settle(s); shown = days(); used = Date.now(); render(); schedule(); tick(); getRate(); Sync.soon(0); Groups.all().then(window.appGroups); }
 function lock() {
   if (!state || !Vault.exists) return;
   answer(false); $('#ask').innerHTML = ''; tipBox.hidden = true; tipBox.textContent = ''; find = ''; usePassword = false; resetting = false;
   closeSheet(); $('#sheet').innerHTML = ''; formSave = null; incoming = null;
   clearTimeout(toastTimer); $('#toast').textContent = '';
-  state = null; Vault.lock(); view = 'home'; sub = 'overview'; render();
+  state = null; Vault.lock(); Groups.lock(); groupOn = ''; view = 'home'; sub = 'overview'; render();
 }
 // After 5 wrong passwords each further try has to wait, doubling up to 15 minutes.
 const tries = () => { try { return JSON.parse(localStorage.getItem('whats-left-tries')) || { n: 0, until: 0 }; } catch (e) { return { n: 0, until: 0 }; } };
@@ -108,7 +109,7 @@ window.appState = () => state;
 window.appApply = (next) => {
   const fresh = !state;
   state = next; save();
-  if (fresh) { view = 'home'; opened(state); } else { Core.settle(state); render(); schedule(); getRate(); }
+  if (fresh) { view = 'home'; opened(state); } else { Core.settle(state); render(); schedule(); getRate(); Groups.all().then(window.appGroups); }
 };
 window.appSync = () => { if (!state) { const el = $('#sync-note'); if (el) el.textContent = Sync.status().error || (Sync.on ? 'Signed in. Looking for your data.' : ''); if (el && Sync.on && !Sync.needs && Sync.status().last) { step = 'password'; render(); } if (Sync.needs && !Vault.exists && !$('#sheet').open && !askedGoogle && !spare) joinForm(); } else if (view === 'more' && !document.querySelector('dialog[open]') && !$('#main').contains(document.activeElement)) render(); };
 
@@ -284,7 +285,7 @@ const screens = {
     ${state.tx.length + state.cards.length + state.bills.length + state.debts.length || t[A].have || t[B].have ? '' : '<p class="soft">Open a country to add your balance, cards and bills whenever you like.</p>'}
     <div class="places">${place(A)}${place(B)}</div>`;
   },
-  analysis: analysisScreen,
+  analysis: analysisScreen, groups: groupsScreen,
   more() {
     const next = Core.reminders(state).filter((r) => r.amount > 0).slice(0, 5), ok = canNotify();
     const clock = (p) => `<label>${PLACE[p].name}: remind me at<input type="time" data-pref="remindAt" data-place="${p}" value="${state.prefs[p].remindAt}"></label>`;
@@ -301,7 +302,7 @@ const screens = {
     ${securityCard()}${syncCard()}
     <section class="card"><h2>Backup</h2><p class="soft">An encrypted file with all your accounts, cards, bills and loans. Opening it on another device can combine the two.</p>
       <div class="pair"><button class="btn main" data-act="export">Save backup</button><button class="btn" data-act="import">Open backup</button></div></section>
-    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.2${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
+    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.3${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
   }
 };
 const secretField = (label, name, auto) => `<label>${label}<input type="password" name="${name}" autocomplete="${auto}" maxlength="200"></label>`;
@@ -344,7 +345,7 @@ function render() {
   refreshed = Date.now(); $('#main').innerHTML = (screens[view] || placeScreen)(); drawCharts();
   const on = $('.seg.roll [aria-pressed=true]'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.clientWidth / 2 + on.offsetWidth / 2;
 }
-function go(v) { if (v === 'analysis' && PLACE[view]) look = { ...look, place: view, cat: '' }; view = v; sub = 'overview'; find = ''; ym = null; render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
+function go(v) { if (v === 'analysis' && PLACE[view]) look = { ...look, place: view, cat: '' }; view = v; sub = 'overview'; groupOn = ''; if (v === 'groups') Groups.all(); find = ''; ym = null; render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
 
 function toast(text, undo) {
   clearTimeout(toastTimer);
@@ -731,12 +732,13 @@ const NAMES = { bills: 'bill', cards: 'card', debts: 'loan', banks: 'account', h
 const remove = (list, message, note = '') => async (_, id) => { const x = get(list, id); if (!x || !await ask(`Delete this ${NAMES[list]}?`, [['Name', x.name || x.person], ['Amount', x.amount ? money(x.amount, x.place) : '']], 'Delete', true, note) || !state) return; closeSheet(); commit(() => { state[list] = state[list].filter((x) => x.id !== id); }, message, true); };
 async function erase() {
   if (Sync.on) Sync.signOut();
-  state = null; queue = null; view = 'home'; await Vault.erase();
+  state = null; queue = null; view = 'home'; groupOn = ''; Groups.wipe(); await Vault.erase();
   [KEY, CHECKED, 'whats-left-tries'].forEach((k) => localStorage.removeItem(k)); localStorage.removeItem(NOPIN); Pin.forget();
   if (phone) { phone.setReminders('[]'); phone.bioForget(); }
   render(); toast('Everything was erased');
 }
 const actions = {
+  ...groupActions,
   go, close: closeSheet, ask: (v) => answer(v === 'yes'), notify: askNotify, rate: () => getRate(true), join: joinForm, lock, password: passwordForm, touch: () => phone.bioUnlock(),
   finger: async () => { if (phone.bioHas()) { phone.bioForget(); render(); } else phone.bioSave(await Vault.secret()); },
   countries: countriesForm, begin: () => { step = 'password'; render(); $('#main select').focus(); }, welcome: () => { step = 'welcome'; render(); },
@@ -756,11 +758,11 @@ const actions = {
   'pay-bill': (_, id) => payBillForm(get('bills', id)), 'pay-card': (_, id) => payCardForm(get('cards', id)), 'pay-debt': (_, id) => payDebtForm(get('debts', id)),
   'del-tx': async (_, id) => { const t = get('tx', id); if (!t || !await ask('Delete this?', [['What', t.note || t.category], ['Amount', money(t.amount, t.place)], ['Date', nice(t.date, t.place)]], 'Delete', true) || !state) return; closeSheet(); let again; commit(() => { again = Core.deleteTx(state, id); }, () => again ? 'Deleted. It is due again.' : 'Deleted', true); },
   'del-bill': remove('bills', 'Bill deleted. Past payments are kept.'), 'del-card': remove('cards', 'Card deleted. Past spends and payments are kept.'), 'del-debt': remove('debts', 'Deleted. Past payments are kept.'),
-  replace: async () => { if (!await ask('Replace everything here?', [], 'Replace', true, 'What is on this device now is swapped for the backup.') || !state) return; closeSheet(); commit(() => { const gone = state.gone; state = incoming; state.gone = { ...gone, ...state.gone }; }, 'Replaced with the backup', true); go(root()); getRate(); },
+  replace: async () => { if (!await ask('Replace everything here?', [], 'Replace', true, 'What is on this device now is swapped for the backup.') || !state) return; closeSheet(); commit(() => { const { gone, groups } = state; state = incoming; state.gone = { ...gone, ...state.gone }; state.groups = [...groups, ...state.groups.filter((g) => !groups.some((x) => x.id === g.id) && !(g.id in gone))]; }, 'Replaced with the backup', true); go(root()); getRate(); Groups.all(); },
   horizon: (v) => commit(() => { state.prefs[country()].horizon = v; }), filter: (v) => { filter = v; render(); },
   month: (v) => { ym = Core.addMonths(ym + '-01', +v).slice(0, 7); render(); },
   export: exportBackup, import: () => $('#file').click(),
-  reset: () => sheet('Erase everything?', '<p>All accounts, cards, bills and loans will be removed from this device. Save a backup first if you may want them again.' + (Sync.on ? ' This device also signs out of Google. The copy in Google Drive and your other devices stays.' : '') + '</p>', () => sure('Erase everything?', [], 'Erase', erase), 'Erase everything')
+  reset: () => sheet('Erase everything?', '<p>All accounts, cards, bills and loans will be removed from this device. Save a backup first if you may want them again.' + (Sync.on ? ' This device also signs out of Google. The copy in Google Drive and your other devices stays.' : '') + (state.groups.length ? ` Your ${state.groups.length > 1 ? 'groups' : 'group'} will stay for the other people. To open ${state.groups.length > 1 ? 'them' : 'it'} again you need your synced data, a backup or a new invite.` : '') + '</p>', () => sure('Erase everything?', [], 'Erase', erase), 'Erase everything')
 };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
@@ -803,7 +805,7 @@ document.addEventListener('submit', async (e) => {
   finally { button.disabled = false; }
 });
 // Android back button: close a form, then go to the first screen, then leave the app.
-window.appBack = () => { if (!state && step === 'password' && !Vault.exists && !$('#sheet').open) { actions.welcome(); return true; } if ($('#ask').open) { answer(false); return true; } if ($('#sheet').open) { closeSheet(); return true; } if (state && (view !== root() || sub !== 'overview')) { if (sub !== 'overview' && PLACE[view]) actions.sub('overview'); else go(root()); return true; } return false; };
+window.appBack = () => { if (!state && step === 'password' && !Vault.exists && !$('#sheet').open) { actions.welcome(); return true; } if ($('#ask').open) { answer(false); return true; } if ($('#sheet').open) { closeSheet(); return true; } if (state && view === 'groups' && groupOn) { actions.group('', ''); return true; } if (state && (view !== root() || sub !== 'overview')) { if (sub !== 'overview' && PLACE[view]) actions.sub('overview'); else go(root()); return true; } return false; };
 window.appSaved = (ok) => toast(ok ? 'File saved' : 'The file was not saved');
 window.appNotify = () => { if (state && !$('#sheet').open) render(); };
 
