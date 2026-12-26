@@ -98,20 +98,20 @@ function reportSheets() {
   const p = look.place, a = Core.analyse(state, p, look.span), s = Core.summary(state, p, undefined, '30'), mine = (l) => state[l].filter((x) => x.place === p), cards = mine('cards'), l = Core.limits(state, p);
   const spent = a.categories.reduce((x, r) => x + r[1], 0), left = (d) => Core.debtLeft(state, d), lines = newest(a.tx);
   return { a, s, p, sheets: [
-    { name: 'Summary', cols: [['What', 't', 44], ['Amount', 'm', 20]], rows: [['Income in this period', a.income], ['Spent in this period', a.spent], ['Saved', a.income - a.spent], ['Spent a day', a.daily], ['Bank available now', s.bank], ['Cash available now', s.cash], ['Due in the next 30 days', s.owed], ['Left after what is due', s.left], ['Cards: total due', cards.reduce((n, c) => n + Core.cardOwed(state, c), 0)], ['Cards: current due', cards.reduce((n, c) => n + Core.cardNow(state, c), 0)], ['Cards: total limit', l.limit], ['Cards: available limit', l.left]] },
+    { name: 'Summary', cols: [['What', 't', 44], ['Amount', 'm', 20]], rows: [['Income in this period', a.income], ['Spent in this period', a.spent], ['Saved', a.income - a.spent], ['Spent a day', a.daily], ['Bank available now', s.bank], ['Cash available now', s.cash], ['Due in the next 30 days', s.owed], ['Left after what is due', s.left], ['Cards: total owed', cards.reduce((n, c) => n + Core.cardOwed(state, c), 0)], ['Cards: bills to pay', cards.reduce((n, c) => n + Core.cardNow(state, c), 0)], ['Cards: total limit', l.limit], ['Cards: available limit', l.left]] },
     { name: 'By period', cols: [['From', 'd', 14], ['To', 'd', 14], ['Income', 'm', 16], ['Spent', 'm', 16], ['Saved', 'm', 16], ['Available at the end', 'm', 22]], rows: a.spots.map((x) => [x.from, x.to, x.income, x.spent, x.income - x.spent, x.have]) },
     { name: 'By category', cols: [['Category', 't', 34], ['Spent', 'm', 18], ['Share', 'p', 10]], rows: a.categories.map(([c, n]) => [c, n, n / spent]) },
     { name: 'Income sources', cols: [['Source', 't', 34], ['Income', 'm', 18], ['Share', 'p', 10]], rows: a.sources.map(([c, n]) => [c, n, n / a.income]) },
     { name: 'Activity', cols: activityCols, rows: lines.map(activityRow) },
     { name: 'Accounts', cols: [['Account', 't', 30], ['Kind', 't', 10], ['Available', 'm', 18]], rows: mine('banks').map((b) => [b.name, b.kind === 'cash' ? 'Cash' : 'Bank', Core.free(state, b)]) },
-    { name: 'Cards', cols: [['Card', 't', 24], ['Due date', 'd', 13], ['Current due', 'm', 16], ['Total due', 'm', 16], ['Limit', 'm', 16], ['Available limit', 'm', 18]], rows: cards.map((c) => [c.name, c.due, Core.cardNow(state, c), Core.cardOwed(state, c), c.limit || null, c.limit ? c.limit - Core.cardOwed(state, c) : null]) },
+    { name: 'Cards', cols: [['Card', 't', 24], ['Due date', 'd', 13], ['Bill to pay', 'm', 16], ['Total owed', 'm', 16], ['Limit', 'm', 16], ['Available limit', 'm', 18]], rows: cards.map((c) => [c.name, c.due, Core.cardNow(state, c), Core.cardOwed(state, c), c.limit || null, c.limit ? c.limit - Core.cardOwed(state, c) : null]) },
     { name: 'Bills', cols: [['Bill', 't', 30], ['Next due', 'd', 13], ['Amount', 'm', 16], ['Repeats', 't', 18]], rows: mine('bills').filter((b) => !b.paid).map((b) => [b.name, b.due, b.amount, REPEAT[b.repeat]]) },
     { name: 'Loans', cols: [['Person', 't', 26], ['Direction', 't', 14], ['Left', 'm', 16], ['Full amount', 'm', 16], ['Due', 'd', 13]], rows: mine('debts').filter((d) => left(d) > 0).map((d) => [d.person, d.dir === 'owe' ? 'I owe' : 'Owed to me', left(d), d.amount, d.due || null]) },
     { name: 'On hold, not counted', cols: [['Held for', 't', 30], ['Account', 't', 24], ['Amount', 'm', 16]], rows: mine('holds').filter((h) => Core.holdLeft(state, h) > 0).map((h) => [h.name, sourceName(h.bankId), Core.holdLeft(state, h)]) }
   ].filter((x, i) => !i || x.rows.length) };
 }
 const activityCols = [['Date', 'd', 13], ['Type', 't', 20], ['Description', 't', 30], ['Category', 't', 20], ['Account or card', 't', 24], ['Amount', 'm', 16]];
-const activityRow = (t) => [t.date, TYPES[t.type], t.note || t.category, t.category, t.type === 'move' ? `${sourceName(Core.bankOf(t))} to ${sourceName(t.toId)}` : sourceName(t.type === 'expense' && t.cardId ? t.cardId : Core.bankOf(t)), t.type === 'move' || Core.plus(t) ? t.amount : -t.amount];
+const activityRow = (t) => [t.date, TYPES[t.type], t.note || t.category, t.category, t.type === 'move' ? `${sourceName(Core.bankOf(t))} to ${sourceName(t.toId)}` : sourceName(Core.onCard(t) ? t.cardId : Core.bankOf(t)), t.type === 'move' || Core.plus(t) ? t.amount : -t.amount];
 
 function makeCsv(place, list) {
   // A leading = + - or @ in text would run as a formula in Excel, so it gets a quote mark in front.

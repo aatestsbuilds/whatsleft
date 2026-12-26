@@ -188,7 +188,8 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
   /* State: flat lists whose records carry `place` (a code from PLACES) and `at` (when last changed, for combining devices).
      tx.type: income | expense | have (money already owned, not income) | move (between own accounts) |
      out (card or loan payment, or held money given back; not a spend) | in (loan money received, not income).
-     A tx with cardId and type expense was bought on that card, so no account moves.
+     An expense or income with cardId happened on that card, so no account moves. It changes what is owed on the card,
+     never the card's bill: that comes from the statement and changes only when a new one is entered or it is paid.
      Otherwise it belongs to account `bankId`, or to the country's main account when that is missing.
      `places.list` holds the one or two countries in use. Records of any other country stay in the data, unseen, until it is chosen again.
      Money in `holds` sits in an account but is not the user's to spend, so no total includes it. */
@@ -202,7 +203,8 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
   const now = (s, place, ms) => todayIn(s.prefs[place].tz, ms);
   const byId = (s, list, id) => s[list].find((x) => x.id === id);
 
-  const bankOf = (t) => t.type === 'expense' && t.cardId ? null : t.bankId || main(t.place);
+  const onCard = (t) => !!t.cardId && (t.type === 'expense' || t.type === 'income');
+  const bankOf = (t) => onCard(t) ? null : t.bankId || main(t.place);
   const plus = (t) => t.type === 'income' || t.type === 'in' || t.type === 'have';
   const moveOf = (t, id) => (bankOf(t) === id ? (plus(t) ? t.amount : -t.amount) : 0) + (t.type === 'move' && t.toId === id ? t.amount : 0);
   // What is really in one account, held money included.
@@ -217,11 +219,16 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
 
   const cardMoves = (s, id) => s.tx.reduce((n, t) => t.cardId !== id ? n : t.type === 'expense' ? n + t.amount : n - t.amount, 0);
   const cardOwed = (s, c) => c.opening + cardMoves(s, c.id); // total due
-  // Current due: this bill's amount, less what was paid towards it. Until a bill amount is entered, everything owed.
-  function cardNow(s, c) {
-    const all = Math.max(0, cardOwed(s, c));
-    if (c.current === null || c.current === undefined) return all;
-    return Math.max(0, Math.min(all, c.current - s.tx.reduce((n, t) => t.type === 'out' && t.cardId === c.id && t.forDue === c.due ? n + t.amount : n, 0)));
+  const paidOn = (s, c, due) => s.tx.reduce((n, t) => t.type === 'out' && t.cardId === c.id && (!due || t.forDue === due) ? n + t.amount : n, 0);
+  // What is left to pay on the bill. Cards from before 4.5 may have no bill amount (null): then it is what was typed
+  // in as owed, less payments. Spends and refunds on the card are left out either way.
+  const cardNow = (s, c) => Math.max(0, Number.isInteger(c.current) ? c.current - paidOn(s, c, c.due) : c.opening - paidOn(s, c));
+  // A new statement, or a correction. `left` is what is still to pay, so payments already made on this date are added back.
+  function setCardBill(s, id, left, due) {
+    const c = byId(s, 'cards', id);
+    if (c.due !== due) { c.due = due; c.anchor = +due.slice(8); }
+    c.current = left + paidOn(s, c, due);
+    c.opening += Math.max(0, left - cardOwed(s, c)); // the statement had spends that were never added here
   }
   function limits(s, place) {
     const l = s.cards.filter((c) => c.place === place && c.limit), limit = l.reduce((n, c) => n + c.limit, 0), used = l.reduce((n, c) => n + cardOwed(s, c), 0);
@@ -233,7 +240,7 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
   const nextCardDue = (c, from) => addMonths(from, 1, c.anchor);
   // A card with nothing to pay now is never overdue; its due date rolls on, and the next bill amount is not known yet.
   function settle(s, ms) {
-    s.cards.forEach((c) => { const t = now(s, c.place, ms); for (let i = 0; i < 600 && c.due < t && cardNow(s, c) <= 0; i++) { c.due = nextCardDue(c, c.due); c.current = null; } });
+    s.cards.forEach((c) => { const t = now(s, c.place, ms); for (let i = 0; i < 600 && c.due < t && cardNow(s, c) <= 0; i++) { c.due = nextCardDue(c, c.due); c.current = 0; } });
     return s;
   }
 
@@ -251,7 +258,7 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     const add = (kind, ref, name, amount, due, first) => items.push({ kind, ref, name, amount, due, first, overdue: !!due && due < today });
     let cardsLater = 0;
     mine('bills').forEach((b) => occurrences(b, until).forEach((d, i) => add('bill', b, b.name, b.amount, d, i === 0)));
-    mine('cards').forEach((c) => { const all = Math.max(0, cardOwed(s, c)), o = cardNow(s, c), soon = o > 0 && c.due <= until; if (soon) add('card', c, c.name, o, c.due, true); cardsLater += all - (soon ? o : 0); });
+    mine('cards').forEach((c) => { const all = Math.max(0, cardOwed(s, c)), o = cardNow(s, c), soon = o > 0 && c.due <= until; if (soon) add('card', c, c.name, o, c.due, true); cardsLater += Math.max(0, all - (soon ? o : 0)); });
     // A loan with no date could be asked for any day, so it counts now. One due after this period is reported as `later`.
     let later = 0;
     mine('debts').forEach((d) => { const l = debtLeft(s, d); if (d.dir !== 'owe' || l <= 0) return; if (d.due <= until) add('debt', d, d.person, l, d.due, true); else later += l; });
@@ -319,12 +326,15 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     if (b.repeat === 'once') b.paid = true; else b.due = nextDue(b, b.due);
     return t;
   }
-  // `done` = this payment settles the current due date, so the card moves on to next month.
-  function payCard(s, id, amount, date, done, src) {
+  /* Paying all that is left on the bill moves the card on to next month, with no bill until the next statement is entered.
+     Paying less leaves the rest due on the same date. A charge is a spend of its own from the same account. */
+  function payCard(s, id, amount, date, src, charge) {
     const c = byId(s, 'cards', id);
     if (!c) return null;
+    const left = cardNow(s, c), done = left > 0 && amount >= left;
     const t = push(s, { place: c.place, type: 'out', amount, category: 'Card payment', note: c.name, date, cardId: id, forDue: c.due, ...(done && { cardDue: c.due, ...(Number.isInteger(c.current) && { cardCurrent: c.current }) }), ...src });
-    if (done) { c.due = nextCardDue(c, c.due); c.current = null; }
+    if (done) { c.due = nextCardDue(c, c.due); c.current = 0; }
+    if (charge) push(s, { id: t.id + '-f', place: c.place, type: 'expense', amount: charge, category: 'Bank charges', note: `${c.name} payment charge`.slice(0, 80), date, ...src });
     return t;
   }
   function payDebt(s, id, amount, date, src) {
@@ -346,10 +356,10 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
   function deleteTx(s, id) {
     const t = byId(s, 'tx', id);
     if (!t) return false;
-    s.tx = s.tx.filter((x) => x.id !== id);
+    s.tx = s.tx.filter((x) => x.id !== id && x.id !== id + '-f'); // with the charge paid on it
     const b = t.billId && byId(s, 'bills', t.billId), c = t.cardDue && byId(s, 'cards', t.cardId);
     if (b && (b.repeat === 'once' ? b.paid && b.due === t.billDue : b.due === nextDue(b, t.billDue))) { b.due = t.billDue; b.paid = false; return true; }
-    if (c && c.due === nextCardDue(c, t.cardDue)) { c.due = t.cardDue; c.current = Number.isInteger(t.cardCurrent) ? t.cardCurrent : null; return true; }
+    if (c && !c.current && c.due === nextCardDue(c, t.cardDue)) { c.due = t.cardDue; c.current = Number.isInteger(t.cardCurrent) ? t.cardCurrent : null; return true; }
     return false;
   }
 
@@ -359,7 +369,7 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     const add = (x, name, amount, due) => {
       if (!x.remind.length) return;
       const p = s.prefs[x.place];
-      [...x.remind, -1].forEach((n) => {
+      [...x.remind, ...(amount ? [-1] : [])].forEach((n) => {
         const at = moment(addDays(due, -n), p.remindAt, p.tz);
         if (at > ms) out.push({ key: `${x.id}|${due}|${n}`, at, place: x.place, name, amount, due, days: n });
       });
@@ -367,7 +377,7 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     s.places.list.forEach((place) => {
       const end = addDays(now(s, place, ms), 400);
       s.bills.filter((b) => b.place === place).forEach((b) => occurrences(b, end).forEach((d) => add(b, b.name, b.amount, d)));
-      s.cards.filter((c) => c.place === place).forEach((c) => { for (let d = c.due, i = 0; i < 12; i++, d = nextCardDue(c, d)) if (i || cardNow(s, c) > 0 || cardOwed(s, c) <= 0) add(c, c.name, i ? 0 : cardNow(s, c), d); });
+      s.cards.filter((c) => c.place === place).forEach((c) => { for (let d = c.due, i = 0; i < 12; i++, d = nextCardDue(c, d)) add(c, c.name, i ? 0 : cardNow(s, c), d); });
       s.debts.filter((d) => d.place === place && d.due && debtLeft(s, d) > 0).forEach((d) => add(d, d.person, debtLeft(s, d), d.due));
     });
     return out.sort((a, b) => a.at - b.at).slice(0, limit);
@@ -499,5 +509,5 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     return s;
   }
 
-  root.Core = { PLACES, choose, REMIND, newId, isDate, addDays, addMonths, LISTS, ALL, monthEnd, todayIn, moment, parseAmount, blank, now, byId, main, cash, bankOf, plus, balance, free, heldIn, held, holdLeft, have, setBalance, giveHold, cardNow, limits, analyse, cardOwed, debtLeft, settle, occurrences, summary, totals, month, payBill, payCard, payDebt, addDebt, deleteTx, reminders, stamp, revert, join, merge, clean };
+  root.Core = { PLACES, choose, REMIND, newId, isDate, addDays, addMonths, LISTS, ALL, monthEnd, todayIn, moment, parseAmount, blank, now, byId, main, cash, bankOf, plus, balance, free, heldIn, held, holdLeft, have, setBalance, giveHold, cardNow, onCard, paidOn, setCardBill, limits, analyse, cardOwed, debtLeft, settle, occurrences, summary, totals, month, payBill, payCard, payDebt, addDebt, deleteTx, reminders, stamp, revert, join, merge, clean };
 })(typeof window === 'undefined' ? globalThis : window);

@@ -32,7 +32,7 @@ const installed = navigator.standalone === true || matchMedia('(display-mode: st
 // Copies opened from anywhere else, such as while testing, are not counted.
 const kind = phone ? 'android' : pc ? 'windows' : location.hostname !== 'aatestsbuilds.github.io' ? '' : apple ? 'iphone' : 'web';
 
-let state = null, view = 'home', step = 'welcome', sub = 'overview', filter = 'all', find = '', soonOnly = true, usePassword = false, resetting = false, spare = null, askedGoogle = false, updateTo = '', ym = null, toastTimer, formSave = null;
+let state = null, view = 'home', step = 'welcome', sub = 'overview', filter = 'all', find = '', cardOn = '', soonOnly = true, usePassword = false, resetting = false, spare = null, askedGoogle = false, updateTo = '', ym = null, toastTimer, formSave = null;
 // The countries in use: one or two. With one, its own screen is the first screen and nothing is converted.
 const places = () => state.places.list, solo = () => places().length === 1, root = () => solo() ? places()[0] : 'home';
 const country = () => places().includes(view) ? view : places()[0];
@@ -69,7 +69,7 @@ function lock() {
   answer(false); $('#ask').innerHTML = ''; tipBox.hidden = true; tipBox.textContent = ''; find = ''; usePassword = false; resetting = false;
   closeSheet(); $('#sheet').innerHTML = ''; formSave = null; incoming = null;
   clearTimeout(toastTimer); $('#toast').textContent = '';
-  state = null; Vault.lock(); Groups.lock(); groupOn = ''; view = 'home'; sub = 'overview'; render();
+  state = null; Vault.lock(); Groups.lock(); groupOn = ''; cardOn = ''; view = 'home'; sub = 'overview'; render();
 }
 // After 5 wrong passwords each further try has to wait, doubling up to 15 minutes.
 const tries = () => { try { return JSON.parse(localStorage.getItem('whats-left-tries')) || { n: 0, until: 0 }; } catch (e) { return { n: 0, until: 0 }; } };
@@ -153,15 +153,15 @@ const lines = (t) => [].concat(t).filter(Boolean).map((x) => `<span class="line"
 const row = (act, id, name, small, amount, o = {}) => `<li><button class="open" data-act="${act}" data-id="${esc(id)}"><span class="name"><span>${esc(name)}</span><span class="small ${o.bad ? 'bad' : 'soft'}">${lines(small)}</span></span><span class="amt ${o.plus ? 'in' : ''}">${amount}</span></button>${o.pay ? `<button class="btn" data-act="${o.pay}" data-id="${esc(id)}" aria-label="${o.label || 'Pay'} ${esc(name)}">${o.label || 'Pay'}</button>` : ''}</li>`;
 const accountName = (id) => (Core.byId(state, 'banks', id) || { name: 'Deleted account' }).name;
 const txRow = (t) => {
-  const card = t.type === 'expense' && t.cardId && Core.byId(state, 'cards', t.cardId), plus = Core.plus(t);
+  const card = Core.onCard(t) && Core.byId(state, 'cards', t.cardId), plus = Core.plus(t);
   const from = t.type === 'move' ? `${accountName(Core.bankOf(t))} to ${accountName(t.toId)}` : card ? `on ${card.name}` : Core.bankOf(t) ? accountName(Core.bankOf(t)) : '';
   return row('edit-tx', t.id, t.note || t.category, [t.note && t.note !== t.category && t.category, from, nice(t.date)].filter(Boolean).join(', '), (t.type === 'move' ? '' : plus ? '+' : '−') + money(t.amount), { plus });
 };
-const KIND = { bill: ['edit-bill', 'pay-bill'], card: ['edit-card', 'pay-card'], debt: ['edit-debt', 'pay-debt'] };
+const KIND = { bill: ['edit-bill', 'pay-bill'], card: ['open-card', 'pay-card'], debt: ['edit-debt', 'pay-debt'] };
 const dueRow = (i) => row(KIND[i.kind][0], i.ref.id, i.name, dueText(i.due), money(i.amount), { bad: i.overdue, pay: i.first && KIND[i.kind][1] });
 const cardRow = (c) => {
-  const all = Core.cardOwed(state, c), o = Core.cardNow(state, c), late = o > 0 && c.due < today();
-  return row('edit-card', c.id, c.name, [o > 0 ? dueText(c.due) : `Nothing due now, next date ${nice(c.due)}`, `Total due ${money(all)}`, c.limit && `${c.limit < all ? 'Over limit by' : 'Available'} ${money(Math.abs(c.limit - all))} of ${money(c.limit)}`], money(o), { bad: late, pay: all > 0 && 'pay-card' });
+  const all = Core.cardOwed(state, c), o = Core.cardNow(state, c), more = all - o, paid = Core.paidOn(state, c, c.due);
+  return row('open-card', c.id, c.name, [o > 0 ? `${dueText(c.due)}${paid ? `, ${money(paid)} paid so far` : ''}` : `No bill now, next date ${nice(c.due)}`, more && `${more > 0 ? 'Not billed yet' : 'Credit on the card'} ${money(Math.abs(more))}`, c.limit && `${c.limit < all ? 'Over limit by' : 'Available'} ${money(Math.abs(c.limit - all))} of ${money(c.limit)}`], o > 0 ? money(o) : 'No bill', { bad: o > 0 && c.due < today(), pay: o > 0 && 'pay-card' });
 };
 const soonDate = () => Core.addDays(today(), 30);
 const soonPick = (all) => seg('soon', [['1', 'Coming up'], ['', `All${all ? ` (${all})` : ''}`]], soonOnly ? '1' : '');
@@ -174,7 +174,7 @@ const parts = {
     const s = Core.summary(state, country()), short = s.left < 0;
     const line = (v, label, amount, sign = '− ') => `<button class="line flat" data-act="sub" data-v="${v}"><span>${label}</span><b>${sign}${money(amount)}</b></button>`;
     const budget = state.prefs[country()].budget, spent = Core.month(state, country(), s.today.slice(0, 7)).spent, over = budget && spent > budget;
-    const aside = [s.held && `${money(s.held)} on hold`, s.cardsLater && `${money(s.cardsLater)} more on cards`, s.later && `${money(s.later)} in loans due later`].filter(Boolean);
+    const aside = [s.held && `${money(s.held)} on hold`, s.cardsLater && `${money(s.cardsLater)} on cards, not due yet`, s.later && `${money(s.later)} in loans due later`].filter(Boolean);
     return `<div class="sum">
       ${line('banks', 'Bank balance available', s.bank, '')}${line('banks', 'Cash available', s.cash, '')}
       ${line('cards', 'Credit cards due', s.cards)}${line('bills', 'Bills due', s.bills)}
@@ -200,11 +200,12 @@ const parts = {
       ${done.length ? head('Given back') + `<ul class="list">${done.map((h) => row('edit-hold', h.id, h.name, 'All given', money(h.amount))).join('')}</ul>` : ''}`;
   },
   cards() {
-    const all = mine('cards').sort((a, b) => a.due < b.due ? -1 : 1), list = soonOnly ? all.filter((c) => Core.cardNow(state, c) > 0 && c.due <= soonDate()) : all;
+    const one = cardOn && get('cards', cardOn); if (one && one.place === country()) return cardPage(one);
+    const all = mine('cards').sort((a, b) => a.due < b.due ? -1 : 1), due = all.filter((c) => Core.cardNow(state, c) > 0), rest = all.filter((c) => !due.includes(c));
     const sum = (f) => all.reduce((n, c) => n + f(state, c), 0), l = Core.limits(state, country());
-    return `${all.length ? `<div class="totals pair"><div><span class="soft small">Total due</span><b>${money(sum(Core.cardOwed))}</b></div><div><span class="soft small">Current due</span><b>${money(sum(Core.cardNow))}</b></div>
+    return `${all.length ? `<div class="totals pair"><div><span class="soft small">Bills to pay</span><b>${money(sum(Core.cardNow))}</b></div><div><span class="soft small">Not billed yet</span><b>${signed(sum(Core.cardOwed) - sum(Core.cardNow), country())}</b></div>
       <div><span class="soft small">Total limit</span><b>${l.limit ? money(l.limit) : 'Not set'}</b></div><div><span class="soft small">Available limit</span><b class="${l.left < 0 ? 'bad' : ''}">${l.limit ? money(l.left) : 'Not set'}</b></div></div>
-      ${soonPick(all.length)}${list.length ? `<ul class="list">${list.map(cardRow).join('')}</ul>` : empty(`No card payment due up to ${nice(soonDate())}.`)}` : empty('Add each credit card with its total due, current due, limit and due date.')}
+      ${due.length ? `${head('Bills to pay')}<ul class="list">${due.map(cardRow).join('')}</ul>` : ''}${rest.length ? `${head('No bill now')}<ul class="list">${rest.map(cardRow).join('')}</ul>` : ''}` : empty('Add each credit card with its bill, due date and limit.')}
     <button class="btn main wide" data-act="add-card">Add credit card</button>`;
   },
   bills() {
@@ -236,6 +237,17 @@ const parts = {
     ${m.categories.length ? head('Where it went') + `<ul class="list">${m.categories.map(([c, a]) => `<li><span class="plain"><span>${esc(c)}</span><span><b>${money(a)}</b> <span class="soft small">${Math.round(a / m.spent * 100)}%</span></span></span></li>`).join('')}</ul>` : ''}`;
   }
 };
+// One card: its bill, and separately everything spent, refunded and paid on it.
+function cardPage(c) {
+  const all = Core.cardOwed(state, c), o = Core.cardNow(state, c), more = all - o, paid = Core.paidOn(state, c, c.due), list = newest(state.tx.filter((t) => t.cardId === c.id)), room = c.limit - all;
+  const line = (t) => { const pay = t.type === 'out'; return row('edit-tx', t.id, pay ? 'Card payment' : t.note || t.category, [pay ? `from ${accountName(Core.bankOf(t))}` : t.note && t.note !== t.category && t.category, nice(t.date)].filter(Boolean).join(', '), (t.type === 'expense' ? '−' : '+') + money(t.amount), { plus: t.type !== 'expense' }); };
+  return `<button class="link back" data-act="open-card" data-id="">‹ All cards</button><div class="head"><h2>${esc(c.name)}</h2><button class="link" data-act="edit-card" data-id="${esc(c.id)}">Edit card</button></div>
+    <div class="totals pair"><div><span class="soft small">Bill to pay</span><b>${o > 0 ? money(o) : 'No bill now'}</b><span class="small ${o > 0 && c.due < today() ? 'bad' : 'soft'}">${o > 0 ? dueText(c.due) : `Next date ${nice(c.due)}`}${o > 0 && paid ? `<br>${money(paid)} paid so far` : ''}</span></div>
+      <div><span class="soft small">${more < 0 ? 'Credit on the card' : 'Not billed yet'}</span><b>${money(Math.abs(more))}</b></div><div><span class="soft small">Total owed</span><b>${signed(all, c.place)}</b></div><div><span class="soft small">Available limit</span><b class="${c.limit && room < 0 ? 'bad' : ''}">${c.limit ? signed(room, c.place) : 'Not set'}</b></div></div>
+    <div class="pair actions"><button class="btn main" data-act="pay-card" data-id="${esc(c.id)}">${o > 0 ? 'Pay bill' : 'Make a payment'}</button><button class="btn" data-act="card-bill" data-id="${esc(c.id)}">Enter new bill</button><button class="btn" data-act="card-add" data-v="expense" data-id="${esc(c.id)}">Add spend</button><button class="btn" data-act="card-add" data-v="income" data-id="${esc(c.id)}">Add refund</button></div>
+    <p class="soft small">Spends and refunds stay here and do not change the bill. Enter the new bill when your statement arrives.</p>
+    ${head('On this card')}${list.length ? `<ul class="list">${list.slice(0, 300).map(line).join('')}</ul>` : empty('Spends, refunds and payments on this card will show here.')}`;
+}
 // Searching looks through every month; otherwise only the chosen one shows.
 function found() {
   const q = find.trim().toLowerCase(), all = q ? mine('tx') : Core.month(state, country(), ym).tx;
@@ -306,7 +318,7 @@ const screens = {
     <section class="card"><h2>Backup</h2><p class="soft">An encrypted file with all your accounts, cards, bills and loans. Opening it on another device can combine the two.</p>
       <div class="pair"><button class="btn main" data-act="export">Save backup</button><button class="btn" data-act="import">Open backup</button></div></section>
     <section class="card"><h2>Anonymous count</h2><p class="soft">${Count.on ? 'Once a month this device adds 1 to the total of devices using the app. No name, email, amount or ID is sent.' : 'Off. This device is not counted.'}</p><button class="btn wide" data-act="count">${Count.on ? 'Turn off' : 'Turn on'}</button></section>
-    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.4${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
+    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.5${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
   }
 };
 const secretField = (label, name, auto) => `<label>${label}<input type="password" name="${name}" autocomplete="${auto}" maxlength="200"></label>`;
@@ -349,7 +361,7 @@ function render() {
   refreshed = Date.now(); $('#main').innerHTML = (screens[view] || placeScreen)(); drawCharts();
   const on = $('.seg.roll [aria-pressed=true]'); if (on) on.parentNode.scrollLeft = on.offsetLeft - on.parentNode.clientWidth / 2 + on.offsetWidth / 2;
 }
-function go(v) { if (v === 'analysis' && PLACE[view]) look = { ...look, place: view, cat: '' }; view = v; sub = 'overview'; groupOn = ''; if (v === 'groups') Groups.all(); find = ''; ym = null; render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
+function go(v) { if (v === 'analysis' && PLACE[view]) look = { ...look, place: view, cat: '' }; view = v; sub = 'overview'; groupOn = ''; cardOn = ''; if (v === 'groups') Groups.all(); find = ''; ym = null; render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
 
 function toast(text, undo) {
   clearTimeout(toastTimer);
@@ -361,6 +373,8 @@ function toast(text, undo) {
 /* ---------- reminders ---------- */
 function say(r) {
   const when = r.days < 0 ? 'was due yesterday' : r.days === 0 ? 'due today' : r.days === 1 ? 'due tomorrow' : `due in ${r.days} days`;
+  // A card whose next statement is not entered yet has no amount.
+  if (!r.amount) return [`${r.name}: payment date ${r.days === 0 ? 'today' : r.days === 1 ? 'tomorrow' : `in ${r.days} days`}`, `${PLACE[r.place].name}, ${nice(r.due, r.place)}. Enter the new bill if it has arrived.`];
   return [`${r.name}: ${when}`, `${PLACE[r.place].name}, ${nice(r.due, r.place)}`];
 }
 const canNotify = () => phone ? phone.canNotify() : pc ? true : 'Notification' in window && Notification.permission === 'granted';
@@ -448,10 +462,12 @@ const srcField = (label, name, place, sel, cards) => {
   if (sel && !known.some((k) => k[0] === sel)) known.push([sel, 'Deleted account or card']);
   return select(label, name, pairs(known, sel));
 };
-const srcOf = (t) => t.type === 'expense' && t.cardId ? 'c:' + t.cardId : 'b:' + Core.bankOf(t);
-const lastSrc = (place, type) => { const t = newest(state.tx.filter((x) => x.place === place && x.type === type))[0], src = t && srcOf(t); return src && get(src[0] === 'c' ? 'cards' : 'banks', src.slice(2)) ? src : 'b:' + Core.main(place); };
+const srcOf = (t) => Core.onCard(t) ? 'c:' + t.cardId : 'b:' + Core.bankOf(t);
+const lastSrc = (place, type) => { const t = newest(state.tx.filter((x) => x.place === place && x.type === type && (type === 'expense' || !x.cardId)))[0], src = t && srcOf(t); return src && get(src[0] === 'c' ? 'cards' : 'banks', src.slice(2)) ? src : 'b:' + Core.main(place); };
 const readSrc = (v) => v[0] === 'c' ? { cardId: v.slice(2) } : { bankId: v.slice(2) };
 const srcName = (v) => (get(v[0] === 'c' ? 'cards' : 'banks', v.slice(2)) || { name: 'Deleted account or card' }).name;
+// Said after a spend or income, so it is clear where the money moved.
+const movedNote = (t) => { if (Core.onCard(t)) return `Saved under ${srcName(srcOf(t))}. Its bill stays the same.`; const b = get('banks', Core.bankOf(t)); return b ? `Saved. ${b.name}: ${money(Core.free(state, b), b.place)} available` : 'Saved'; };
 // A category list with a last choice for typing your own. Own ones used before are offered again.
 const OWN = '+own';
 function categoryField(label, list, used, sel) {
@@ -477,22 +493,22 @@ const update = (list, id, v) => Object.assign(Core.byId(state, list, id), v);
 function saved(remind) { if (remind.length && phone && !canNotify()) askNotify(); }
 
 const TITLES = { expense: 'spend', income: 'income', have: 'money I already have' };
-function txForm(type, t) {
+function txForm(type, t, from) {
   if (type === 'move') { moveForm(t); return; }
   const p = t ? t.place : country(), fixed = type === 'out' || type === 'in', plain2 = fixed || type === 'have', list = type === 'income' ? INCOME : EXPENSE, used = usedCategories(p, type);
   const label = type === 'expense' ? 'Paid from' : type === 'out' ? 'Paid from' : 'Goes into';
   sheet(fixed ? t.category : `${t ? 'Edit' : 'Add'} ${TITLES[type]}`,
     (type === 'have' ? '<p class="soft">Adds to what is available. It is not counted as income.</p>' : '') + amountField(`Amount (${PLACE[p].currency})`, t ? plain(t.amount) : '') +
-    (plain2 ? '' : categoryField('Category', list, used, t && t.category)) + (t && t.holdId ? '' : srcField(label, 'src', p, t ? srcOf(t) : lastSrc(p, type), type === 'expense')) +
+    (plain2 ? '' : categoryField('Category', list, used, t ? t.category : from && type === 'income' ? 'Refund' : '')) + (t && t.holdId ? '' : srcField(label, 'src', p, t ? srcOf(t) : from || lastSrc(p, type), type === 'expense' || type === 'income')) +
     (fixed ? '' : text('Note (optional)', 'note', t ? t.note : '', '', 80)) + dateField('Date', t ? t.date : today(p), today(p)),
     (d) => {
       const v = { amount: readAmount(d.amount), date: readDate(d.date, p, true), ...(!fixed && { category: type === 'have' ? 'Already had' : readCategory(d, [...list, ...used]), note: d.note.trim() }) };
       const hold = t && t.holdId && get('holds', t.holdId); if (hold && v.amount > Core.holdLeft(state, hold) + t.amount) throw new Error('That is more than was on hold');
-      const run = () => commit(() => {
-        const x = t ? update('tx', t.id, v) : { id: Core.newId(), place: p, type, ...v };
-        if (d.src) { delete x.bankId; if (type === 'expense') delete x.cardId; Object.assign(x, readSrc(d.src)); }
+      let x; const run = () => commit(() => {
+        x = t ? update('tx', t.id, v) : { id: Core.newId(), place: p, type, ...v };
+        if (d.src) { delete x.bankId; if (!fixed) delete x.cardId; Object.assign(x, readSrc(d.src)); }
         if (!t) state.tx.push(x);
-      }, t ? 'Saved' : 'Added', true);
+      }, () => movedNote(x), true);
       return t ? run : sure(`Add this ${TITLES[type]}?`, [['Amount', money(v.amount, p)], ['Category', type !== 'have' && v.category], [label, srcName(d.src)], ['Note', v.note], ['Date', nice(v.date, p)]], 'Add', run);
     }, 'Save', t ? del('del-tx', t.id) : '');
 }
@@ -554,23 +570,26 @@ function billForm(b) {
     }, 'Save', b ? del('del-bill', b.id, 'Delete bill') : '');
 }
 function cardForm(c) {
-  const p = c ? c.place : country(), owed = c ? Core.cardOwed(state, c) : 0;
+  const p = c ? c.place : country(), owed = c ? Core.cardOwed(state, c) : 0, left = c ? Core.cardNow(state, c) : 0;
   sheet(c ? 'Edit credit card' : `Add ${PLACE[p].short} credit card`,
-    text('Card name', 'name', c ? c.name : '', { IN: 'HDFC', US: 'Chase' }[p] || 'Visa') + amountField(`Total due (${PLACE[p].currency})`, c ? plain(owed) : '') + amountField('Current due, on this bill (empty = all of it)', c && Number.isInteger(c.current) ? plain(Core.cardNow(state, c)) : '', 'current', false) +
-    dateField('Next payment due date', c ? c.due : today(p)) + amountField('Total credit limit (optional)', c && c.limit ? plain(c.limit) : '', 'limit', false) + remindField(c ? c.remind : [10, 3, 0]),
+    text('Card name', 'name', c ? c.name : '', { IN: 'HDFC', US: 'Chase' }[p] || 'Visa') + amountField(`Bill to pay now (${PLACE[p].currency})`, c ? plain(left) : '') +
+    dateField('Payment due date', c ? c.due : today(p)) + amountField('Spent since that bill, not billed yet (optional)', c ? plain(owed - left) : '', 'since', false) + amountField('Total credit limit (optional)', c && c.limit ? plain(c.limit) : '', 'limit', false) + remindField(c ? c.remind : [10, 3, 0]),
     (d) => {
       const name = d.name.trim(); if (!name) throw new Error('Enter a card name');
-      const now = d.amount.trim() ? readAmount(d.amount, 'negative') : 0, due = readDate(d.date), limit = d.limit.trim() ? readAmount(d.limit, 'zero') : 0;
-      const current = d.current.trim() ? readAmount(d.current, 'zero') : null; if (current !== null && current > Math.max(0, now)) throw new Error('Current due cannot be more than the total due');
-      const v = { name, limit, due, anchor: c && c.due === due ? c.anchor : +due.slice(8), remind: d.remind };
+      const bill = d.amount.trim() ? readAmount(d.amount, 'zero') : 0, since = d.since.trim() ? readAmount(d.since, 'negative') : 0, due = readDate(d.date), limit = d.limit.trim() ? readAmount(d.limit, 'zero') : 0;
+      const v = { name, limit, remind: d.remind };
       const run = () => { commit(() => {
-        if (!c) { state.cards.push({ id: Core.newId(), place: p, opening: now, current, ...v }); return; }
-        const x = update('cards', c.id, v); x.opening += now - Core.cardOwed(state, x);
-        // What was already paid on this bill is taken off again by Core.cardNow, so it is added here.
-        x.current = current === null ? null : current + state.tx.reduce((n, t) => t.type === 'out' && t.cardId === x.id && t.forDue === x.due ? n + t.amount : n, 0);
+        const x = c ? update('cards', c.id, v) : { id: Core.newId(), place: p, opening: 0, current: 0, due, anchor: +due.slice(8), ...v };
+        if (!c) state.cards.push(x);
+        Core.setCardBill(state, x.id, bill, due); x.opening += bill + since - Core.cardOwed(state, x);
       }, c ? 'Saved' : 'Card added', true); saved(d.remind); };
-      return c ? run : sure('Add this card?', [['Card', name], ['Total due', money(now, p)], ['Current due', money(current === null ? Math.max(0, now) : current, p)], ['Due date', nice(due, p)], ['Total limit', limit ? money(limit, p) : 'Not set'], ['Available limit', limit ? money(limit - now, p) : '']], 'Add', run);
+      return c ? run : sure('Add this card?', [['Card', name], ['Bill to pay', money(bill, p)], ['Due date', nice(due, p)], ['Not billed yet', since && money(since, p)], ['Total limit', limit ? money(limit, p) : 'Not set'], ['Available limit', limit ? money(limit - bill - since, p) : '']], 'Add', run);
     }, 'Save', c ? del('del-card', c.id, 'Delete card') : '');
+}
+function cardBillForm(c) {
+  const left = Core.cardNow(state, c), paid = left > 0 ? Core.paidOn(state, c, c.due) : 0;
+  sheet(`New bill for ${c.name}`, `<p class="soft">Use the amount and due date on your new statement. It replaces ${left > 0 ? `the ${money(left, c.place)} still to pay` : 'the last bill'}.${paid ? ' If you already paid part of this bill, enter only what is left.' : ''}</p>` + amountField(`Bill to pay (${PLACE[c.place].currency})`) + dateField('Payment due date', c.due),
+    (d) => { const a = readAmount(d.amount), due = readDate(d.date); return sure('Save this bill?', [['Card', c.name], ['Bill to pay', money(a, c.place)], ['Due date', nice(due, c.place)]], 'Save', () => commit(() => Core.setCardBill(state, c.id, a, due), `${c.name} bill saved`, true)); });
 }
 function debtForm(dir, x) {
   const owe = dir === 'owe', p = x ? x.place : country();
@@ -665,10 +684,19 @@ function payBillForm(b) {
   sheet(`Pay ${b.name}`, record + amountField('Amount paid', plain(b.amount)) + srcField('Paid from', 'src', b.place, lastSrc(b.place, 'expense'), true) + dateField('Paid on', today(b.place), today(b.place)),
     (d) => { const a = readAmount(d.amount), on = readDate(d.date, b.place, true); return sure('Mark as paid?', [['Bill', b.name], ['Amount', money(a, b.place)], ['Paid from', srcName(d.src)], ['Paid on', nice(on, b.place)]], 'Mark as paid', () => commit(() => Core.payBill(state, b.id, a, on, readSrc(d.src)), `${b.name} marked as paid`, true)); }, 'Mark as paid');
 }
+// A choice that shows one more field when its last option is picked.
+const more = (label, name, list, field) => `<label>${label}<select name="${name}" data-more="${list[list.length - 1][0]}">${pairs(list)}</select></label><div data-extra="${name}"${list.length > 1 ? ' hidden' : ''}>${field}</div>`;
 function payCardForm(c) {
-  const soon = c.due <= Core.addDays(today(c.place), 27), now = Core.cardNow(state, c), all = Math.max(0, Core.cardOwed(state, c));
-  sheet(`Pay ${c.name}`, record + `<p>Current due ${money(now, c.place)}, total due ${money(all, c.place)}.</p>` + amountField('Amount paid', plain(now || all)) + srcField('Paid from', 'src', c.place, 'b:' + Core.main(c.place)) + dateField('Paid on', today(c.place), today(c.place)) + check(`This covers the payment due ${nice(c.due, c.place)}`, 'done', soon),
-    (d) => { const a = readAmount(d.amount), on = readDate(d.date, c.place, true); return sure('Record this payment?', [['Card', c.name], ['Amount', money(a, c.place)], ['Paid from', srcName(d.src)], ['Paid on', nice(on, c.place)]], 'Record', () => commit(() => Core.payCard(state, c.id, a, on, !!d.done, readSrc(d.src)), `${c.name} payment recorded`, true)); }, 'Record payment');
+  const p = c.place, left = Core.cardNow(state, c), all = Core.cardOwed(state, c);
+  const how = [...(left > 0 ? [['full', `Full bill, ${money(left, p)}`]] : []), ...(all > left ? [['all', `Everything on the card, ${money(all, p)}`]] : []), ['part', left > 0 ? 'Part of it' : 'Another amount']];
+  const fees = [['0', 'No charge'], ...[150, 500].filter((n) => n % 100 === 0 || cents(p)).map((n) => [String(n), money(n, p)]), ['own', 'Another amount']];
+  sheet(`Pay ${c.name}`, record + `<p>${left > 0 ? `Bill to pay: ${money(left, p)}. ${dueText(c.due, p)}. If you pay part, the rest stays due.` : 'There is no bill now. A payment lowers what you owe on the card.'}</p>` + more('How much are you paying?', 'how', how, amountField(`Amount paid (${PLACE[p].currency})`)) +
+    srcField('Paid from', 'src', p, 'b:' + Core.main(p)) + more('Charge for this payment', 'fee', fees, amountField(`Charge (${PLACE[p].currency})`, '', 'charge', false)) + dateField('Paid on', today(p), today(p)),
+    (d) => {
+      const a = d.how === 'full' ? left : d.how === 'all' ? all : readAmount(d.amount), fee = d.fee === 'own' ? readAmount(d.charge) : +d.fee, on = readDate(d.date, p, true), rest = Math.max(0, left - a);
+      return sure('Record this payment?', [['Card', c.name], ['Paid to the card', money(a, p)], ['Charge', fee && money(fee, p)], [`Taken from ${srcName(d.src)}`, money(a + fee, p)], ['Paid on', nice(on, p)], ['Left on this bill', left > 0 && (rest ? money(rest, p) : 'Nothing')]], 'Record',
+        () => commit(() => Core.payCard(state, c.id, a, on, readSrc(d.src), fee), left > 0 ? (rest ? `Recorded. ${money(rest, p)} left on this bill` : `${c.name} bill paid`) : `${c.name} payment recorded`, true));
+    }, 'Record payment');
 }
 function payDebtForm(x) {
   const left = Core.debtLeft(state, x), owe = x.dir === 'owe';
@@ -756,9 +784,10 @@ const actions = {
   refresh: () => { render(); if (Sync.on) Sync.run(); getRate(true); }, report: (v) => saveReport(v),
   'del-bank': async (_, id) => { const b = get('banks', id); if (!await ask('Delete this account?', [['Name', b.name], ['Balance', money(Core.balance(state, b), b.place)]], 'Delete', true, 'Its balance and any money on hold in it leave your totals. Past activity is kept.') || !state) return; closeSheet(); commit(() => { state.banks = state.banks.filter((x) => x.id !== id); state.holds = state.holds.filter((h) => h.bankId !== id); }, 'Account deleted', true); },
   'del-hold': async (_, id) => { const h = get('holds', id), left = Core.holdLeft(state, h); if (!await ask(left > 0 ? 'Release this hold?' : 'Delete this?', [['Name', h.name], ['Amount', money(left > 0 ? left : h.amount, h.place)]], left > 0 ? 'Release' : 'Delete', left <= 0, left > 0 ? 'The money counts as available again.' : '') || !state) return; closeSheet(); commit(() => { state.holds = state.holds.filter((x) => x.id !== id); }, left > 0 ? 'Released' : 'Deleted', true); },
-  signin: () => { Sync.signIn(); toast('Finish signing in in your browser, then come back here.'); }, signout: () => Sync.signOut(), reconnect: () => Sync.reconnect(), calendar: exportCalendar, sync: () => { document.activeElement.blur(); Sync.run(); toast('Syncing'); }, sub: (v) => { sub = v; render(); scrollTo(0, 0); },
+  signin: () => { Sync.signIn(); toast('Finish signing in in your browser, then come back here.'); }, signout: () => Sync.signOut(), reconnect: () => Sync.reconnect(), calendar: exportCalendar, sync: () => { document.activeElement.blur(); Sync.run(); toast('Syncing'); }, sub: (v) => { sub = v; cardOn = ''; render(); scrollTo(0, 0); },
   add: (v) => txForm(v), 'add-bill': () => billForm(), 'add-card': () => cardForm(), 'add-debt': (v) => debtForm(v),
   'edit-tx': (_, id) => { const t = get('tx', id); txForm(t.type, t); }, 'edit-bill': (_, id) => billForm(get('bills', id)),
+  'open-card': (_, id) => { sub = 'cards'; cardOn = id; render(); scrollTo(0, 0); }, 'card-bill': (_, id) => cardBillForm(get('cards', id)), 'card-add': (v, id) => txForm(v, null, 'c:' + id),
   'edit-card': (_, id) => cardForm(get('cards', id)), 'edit-debt': (_, id) => { const x = get('debts', id); debtForm(x.dir, x); },
   'pay-bill': (_, id) => payBillForm(get('bills', id)), 'pay-card': (_, id) => payCardForm(get('cards', id)), 'pay-debt': (_, id) => payDebtForm(get('debts', id)),
   'del-tx': async (_, id) => { const t = get('tx', id); if (!t || !await ask('Delete this?', [['What', t.note || t.category], ['Amount', money(t.amount, t.place)], ['Date', nice(t.date, t.place)]], 'Delete', true) || !state) return; closeSheet(); let again; commit(() => { again = Core.deleteTx(state, id); }, () => again ? 'Deleted. It is due again.' : 'Deleted', true); },
@@ -776,6 +805,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => {
   if (e.target.matches('[data-own]')) { const own = e.target.form.querySelector('.own'); own.hidden = e.target.value !== OWN; if (!own.hidden) own.querySelector('input').focus(); return; }
+  if (e.target.matches('[data-more]')) { const x = e.target.form.querySelector(`[data-extra="${e.target.name}"]`); x.hidden = e.target.value !== e.target.dataset.more; if (!x.hidden) x.querySelector('input').focus(); return; }
   const { pref, place } = e.target.dataset; if (!pref || !e.target.value) return;
   commit(() => { state.prefs[place][pref] = e.target.value; }, 'Saved', true);
 });
@@ -810,7 +840,7 @@ document.addEventListener('submit', async (e) => {
   finally { button.disabled = false; }
 });
 // Android back button: close a form, then go to the first screen, then leave the app.
-window.appBack = () => { if (!state && step === 'password' && !Vault.exists && !$('#sheet').open) { actions.welcome(); return true; } if ($('#ask').open) { answer(false); return true; } if ($('#sheet').open) { closeSheet(); return true; } if (state && view === 'groups' && groupOn) { actions.group('', ''); return true; } if (state && (view !== root() || sub !== 'overview')) { if (sub !== 'overview' && PLACE[view]) actions.sub('overview'); else go(root()); return true; } return false; };
+window.appBack = () => { if (!state && step === 'password' && !Vault.exists && !$('#sheet').open) { actions.welcome(); return true; } if ($('#ask').open) { answer(false); return true; } if ($('#sheet').open) { closeSheet(); return true; } if (state && view === 'groups' && groupOn) { actions.group('', ''); return true; } if (state && PLACE[view] && sub === 'cards' && cardOn) { actions['open-card']('', ''); return true; } if (state && (view !== root() || sub !== 'overview')) { if (sub !== 'overview' && PLACE[view]) actions.sub('overview'); else go(root()); return true; } return false; };
 window.appSaved = (ok) => toast(ok ? 'File saved' : 'The file was not saved');
 window.appNotify = () => { if (state && !$('#sheet').open) render(); };
 
