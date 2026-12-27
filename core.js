@@ -269,11 +269,22 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     return { today, until, have: h, bank: have(s, place, 'bank'), cash: have(s, place, 'cash'), held: held(s, place), bills, cards, debts, owed, left: h - owed, later, cardsLater, items, overdue: items.filter((i) => i.overdue).length };
   }
 
-  /* The only place two countries meet: a read-only total for the Home screen, always for the next 30 days.
+  /* Everything still to pay in one country, whatever its date: all that is owed on cards, every unpaid bill, every loan,
+     and what I owe in groups (worked out by groupview.js). A repeating bill never ends, so it counts what is due within
+     30 days, or its next payment when that is later. */
+  function owing(s, place, ms, groups = 0) {
+    const w = summary(s, place, ms, '30'), sum = (l, f) => s[l].reduce((n, x) => x.place === place ? n + f(x) : n, 0);
+    const bills = sum('bills', (b) => occurrences(b, b.due > w.until ? b.due : w.until).length * b.amount);
+    const cards = sum('cards', (c) => Math.max(0, cardOwed(s, c))), debts = sum('debts', (d) => d.dir === 'owe' ? Math.max(0, debtLeft(s, d)) : 0);
+    const owed = bills + cards + debts + groups;
+    return { have: w.have, bank: w.bank, cash: w.cash, held: w.held, bills, cards, debts, groups, owed, left: w.have - owed, overdue: w.overdue };
+  }
+
+  /* The only place two countries meet: a read-only total for the Home screen, of everything owed.
      r is how much of the second currency one unit of the first buys; without it there is no combined total.
      `all` holds each total twice: in the first country's currency and in the second's. */
-  function totals(s, r, ms) {
-    const [A, B] = s.places.list, of = Object.fromEntries(s.places.list.map((p) => [p, summary(s, p, ms, '30')]));
+  function totals(s, r, ms, groups = {}) {
+    const [A, B] = s.places.list, of = Object.fromEntries(s.places.list.map((p) => [p, owing(s, p, ms, groups[p])]));
     if (!B || !r) return { of, all: null };
     const both = (k) => ({ [A]: of[A][k] + Math.round(of[B][k] / r), [B]: of[B][k] + Math.round(of[A][k] * r) });
     const have = both('have'), owed = both('owed');
@@ -509,5 +520,5 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     return s;
   }
 
-  root.Core = { PLACES, choose, REMIND, newId, isDate, addDays, addMonths, LISTS, ALL, monthEnd, todayIn, moment, parseAmount, blank, now, byId, main, cash, bankOf, plus, balance, free, heldIn, held, holdLeft, have, setBalance, giveHold, cardNow, onCard, paidOn, setCardBill, limits, analyse, cardOwed, debtLeft, settle, occurrences, summary, totals, month, payBill, payCard, payDebt, addDebt, deleteTx, reminders, stamp, revert, join, merge, clean };
+  root.Core = { PLACES, choose, owing, REMIND, newId, isDate, addDays, addMonths, LISTS, ALL, monthEnd, todayIn, moment, parseAmount, blank, now, byId, main, cash, bankOf, plus, balance, free, heldIn, held, holdLeft, have, setBalance, giveHold, cardNow, onCard, paidOn, setCardBill, limits, analyse, cardOwed, debtLeft, settle, occurrences, summary, totals, month, payBill, payCard, payDebt, addDebt, deleteTx, reminders, stamp, revert, join, merge, clean };
 })(typeof window === 'undefined' ? globalThis : window);

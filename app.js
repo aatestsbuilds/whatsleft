@@ -171,20 +171,21 @@ const addButtons = '<div class="pair actions"><button class="btn main" data-act=
 const head = (title, act, label) => `<div class="head"><h2>${title}</h2>${act ? `<button class="link" data-act="${act}">${label}</button>` : ''}</div>`;
 const parts = {
   overview() {
-    const s = Core.summary(state, country()), short = s.left < 0;
+    const s = Core.summary(state, country()), g = groupOwe(), o = Core.owing(state, country(), undefined, g.of[country()]), short = o.left < 0;
     const line = (v, label, amount, sign = '− ') => `<button class="line flat" data-act="sub" data-v="${v}"><span>${label}</span><b>${sign}${money(amount)}</b></button>`;
     const budget = state.prefs[country()].budget, spent = Core.month(state, country(), s.today.slice(0, 7)).spent, over = budget && spent > budget;
-    const aside = [s.held && `${money(s.held)} on hold`, s.cardsLater && `${money(s.cardsLater)} on cards, not due yet`, s.later && `${money(s.later)} in loans due later`].filter(Boolean);
+    const aside = [o.held && `${money(o.held)} on hold`, ...(solo() ? g.other : [])].filter(Boolean);
     return `<div class="sum">
       ${line('banks', 'Bank balance available', s.bank, '')}${line('banks', 'Cash available', s.cash, '')}
-      ${line('cards', 'Credit cards due', s.cards)}${line('bills', 'Bills due', s.bills)}
-      ${s.debts ? `<button class="line flat" data-act="sub" data-v="owed"><span>Owed to people</span><b>− ${money(s.debts)}</b></button>` : ''}
-      <div class="result">${seg('horizon', [['30', 'Next 30 days'], ['month', 'This month']], state.prefs[country()].horizon)}
-        <div class="${short ? 'bad' : 'soft'}">${short ? 'Short by' : 'What\'s left'}, after everything due up to ${nice(s.until)}</div>
-        <div class="big ${short ? 'bad' : ''}">${money(Math.abs(s.left))}</div>${aside.length ? `<div class="soft small">Not counted: ${aside.join(', ')}.</div>` : ''}</div></div>
+      ${line('cards', 'All owed on cards', o.cards)}${line('bills', 'Unpaid bills', o.bills)}${o.debts ? line('owed', 'Owed to people', o.debts) : ''}
+      ${o.groups ? `<button class="line flat" data-act="go" data-v="groups"><span>Owed in groups</span><b>− ${money(o.groups)}</b></button>` : ''}
+      <div class="result"><div class="line flat"><span>Total I owe</span><b>${money(o.owed)}</b></div>
+        <div class="${short ? 'bad' : 'soft'}">${short ? 'Short by' : 'What\'s left'}, after paying everything</div>
+        <div class="big ${short ? 'bad' : ''}">${money(Math.abs(o.left))}</div>${aside.length ? `<div class="soft small">Not counted: ${aside.join(', ')}.</div>` : ''}</div></div>
     ${addButtons}
     <button class="totals budget" data-act="budget"><span class="what"><span>Spent this month</span><b>${money(spent)}${budget ? ` of ${money(budget)}` : ''}</b></span>${budget ? `<span class="track"><span class="fill${over ? ' hot' : ''}" data-w="${Math.min(100, spent / budget * 100).toFixed(1)}"></span></span><span class="small ${over ? 'bad' : 'soft'}">${over ? `${money(spent - budget)} over your budget` : `${money(budget - spent)} left in your budget`}</span>` : '<span class="link small">Set a monthly budget</span>'}</button>
-    ${head('Coming up to pay')}
+    ${head('Coming up to pay')}${seg('horizon', [['30', 'Next 30 days'], ['month', 'This month']], state.prefs[country()].horizon)}
+    ${s.items.length ? `<p class="soft small">${money(s.owed)} is due up to ${nice(s.until)}.</p>` : ''}
     ${s.items.length ? `<ul class="list">${s.items.map(dueRow).join('')}</ul>` : empty(`Nothing due up to ${nice(s.until)}.`)}
     ${head('Recent')}${mine('tx').length ? `<ul class="list">${newest(mine('tx')).slice(0, 5).map(txRow).join('')}</ul>` : empty('Your spends and income will show here.')}`;
   },
@@ -281,7 +282,7 @@ const stampText = (ms) => new Date(ms).toLocaleString('en-US', { day: 'numeric',
 const pinCard = () => Pin.on || localStorage.getItem(NOPIN) ? '' : '<section class="card"><h2>Open faster with a PIN</h2><p class="soft">Use 4 digits on this device instead of your long password.</p><div class="pair"><button class="btn main" data-act="pin">Set a PIN</button><button class="btn" data-act="no-pin">Not now</button></div></section>';
 const screens = {
   home() {
-    const [A, B] = places(), live = rateNow(), { of: t, all } = Core.totals(state, live && live.value), same = PLACE[A].currency === PLACE[B].currency, list = (k) => places().filter((p) => t[p][k]).map((p) => money(t[p][k], p)).join(' and ');
+    const [A, B] = places(), live = rateNow(), { of: t, all } = Core.totals(state, live && live.value, undefined, groupOwe().of), other = groupOwe().other, same = PLACE[A].currency === PLACE[B].currency, list = (k) => places().filter((p) => t[p][k]).map((p) => money(t[p][k], p)).join(' and ');
     const minus = (n, p) => (n < 0 ? '−' : '') + money(Math.abs(n), p);
     const card = (k, label, note) => {
       const v = all && all[k], bad = k === 'left' && (v ? v[A] < 0 : t[A].left < 0 || t[B].left < 0);
@@ -290,15 +291,14 @@ const screens = {
         ${v ? `<p class="soft small">${same ? 'Both countries together' : `The same total, in ${PLACE[A].currency} and in ${PLACE[B].currency}`}</p>` : ''}</section>`;
     };
     const place = (p) => `<button class="card place" data-act="go" data-v="${p}"><span class="top"><strong>${PLACE[p].name}</strong><span class="link">Open</span></span>
-      <span><span class="soft">Have</span><b>${minus(t[p].have, p)}</b></span><span><span class="soft">Owe</span><b>${minus(t[p].owed, p)}</b></span><span><span class="soft">Left</span><b class="${t[p].left < 0 ? 'bad' : ''}">${minus(t[p].left, p)}</b></span></button>`;
+      <span><span class="soft">Have</span><b>${minus(t[p].have, p)}</b></span><span><span class="soft">Owe</span><b>${minus(t[p].owed, p)}</b></span>${t[p].owed ? `<span class="soft small">${[['cards', 'Cards'], ['bills', 'Bills'], ['debts', 'Loans'], ['groups', 'Groups']].filter(([k]) => t[p][k]).map(([k, n]) => `${n} ${money(t[p][k], p)}`).join(', ')}</span>` : ''}<span><span class="soft">Left</span><b class="${t[p].left < 0 ? 'bad' : ''}">${minus(t[p].left, p)}</b></span></button>`;
     const late = t[A].overdue + t[B].overdue;
     return `<h1>Home</h1>${updateCard()}
     ${same ? '' : `<div class="totals ratebar"><div><b>${live ? rateText(A, B, live.value) : 'Getting the live rate'}</b><span class="soft small">${live ? `Updated ${stampText(live.time)}, ${live.source}` : `Until it arrives, ${PLACE[A].currency} and ${PLACE[B].currency} amounts are side by side, not added together.`}</span></div><button class="link" data-act="rate">Refresh</button></div>`}
-    ${card('have', 'What I have', `Banks and cash${list('held') ? `. On hold, not counted: ${list('held')}` : ''}`)}${card('owed', 'What I owe', `Cards, bills and loans due in the next 30 days${late ? `, <span class="bad">${late} overdue</span>` : ''}`)}${card('left', 'What\'s left')}
-    ${pinCard()}
-    ${list('later') ? `<p class="soft small">Not counted, loans due later: ${list('later')}.</p>` : ''}
+    ${card('have', 'What I have', `Banks and cash${list('held') ? `. On hold, not counted: ${list('held')}` : ''}`)}${card('owed', 'What I owe', `Everything still to pay, whatever the due date${late ? `, <span class="bad">${late} overdue</span>` : ''}`)}${card('left', 'What\'s left', 'What I have, less everything I owe')}
+    ${other.length ? `<p class="soft small">Not counted, you also owe ${other.join(' and ')}.</p>` : ''}
     ${state.tx.length + state.cards.length + state.bills.length + state.debts.length || t[A].have || t[B].have ? '' : '<p class="soft">Open a country to add your balance, cards and bills whenever you like.</p>'}
-    <div class="places">${place(A)}${place(B)}</div>`;
+    <div class="places">${place(A)}${place(B)}</div>${pinCard()}`;
   },
   analysis: analysisScreen, groups: groupsScreen,
   more() {
@@ -318,7 +318,7 @@ const screens = {
     <section class="card"><h2>Backup</h2><p class="soft">An encrypted file with all your accounts, cards, bills and loans. Opening it on another device can combine the two.</p>
       <div class="pair"><button class="btn main" data-act="export">Save backup</button><button class="btn" data-act="import">Open backup</button></div></section>
     <section class="card"><h2>Anonymous count</h2><p class="soft">${Count.on ? 'Once a month this device adds 1 to the total of devices using the app. No name, email, amount or ID is sent.' : 'Off. This device is not counted.'}</p><button class="btn wide" data-act="count">${Count.on ? 'Turn off' : 'Turn on'}</button></section>
-    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.5${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
+    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.6${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
   }
 };
 const secretField = (label, name, auto) => `<label>${label}<input type="password" name="${name}" autocomplete="${auto}" maxlength="200"></label>`;

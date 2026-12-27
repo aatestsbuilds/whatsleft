@@ -6,6 +6,16 @@ const INVITE_PAGE = 'https://aatestsbuilds.github.io/whatsleft/join.html#';
 // A group's currency. If it is not one of mine, it is written as a code, so its dollars are never taken for mine.
 const ownPlace = (v) => v.info && places().find((p) => PLACE[p].currency === PLACE[v.info.place].currency);
 const gmoney = (n, v) => { const p = ownPlace(v), q = v.info.place; return p ? money(n, p) : `${PLACE[q].currency} ${new Intl.NumberFormat(style(q), { minimumFractionDigits: n % 100 ? cents(q) : 0, maximumFractionDigits: cents(q) }).format(n / 100)}`; };
+// What I owe in my groups, by country. `other` holds groups in a currency I do not use, which cannot be added in.
+function groupOwe() {
+  const out = { of: {}, other: [] };
+  state.groups.forEach((g) => {
+    const v = Groups.view(g.id), n = v && v.info && !v.shut && v.me ? v.net[v.me] || 0 : 0; if (n >= 0) return;
+    const p = places().includes(v.info.place) ? v.info.place : ownPlace(v);
+    if (p) out.of[p] = (out.of[p] || 0) - n; else out.other.push(`${gmoney(-n, v)} in ${esc(v.info.name)}`);
+  });
+  return out;
+}
 const personOf = (v, id) => id && id === v.me ? 'You' : (v.people.find((p) => p.id === id) || { name: 'Someone' }).name;
 const coin = (v) => cents(v.info.place) ? 1 : 100;
 const gview = () => { const v = Groups.view(groupOn); if (!v || !v.info) throw new Error('This group is still loading'); return v; };
@@ -195,7 +205,7 @@ const groupActions = {
   'group-end': groupTry(async () => { const v = gview(); if (!await ask('Delete this group for everyone?', [['Group', v.info.name], ['Expenses', String(v.entries.length)]], 'Delete', true, 'It is removed for every person in it. This cannot be undone.') || !state) return; await Groups.destroy(v.id); if (!state) return; dropGroup(v.id); toast('Group deleted'); })
 };
 // groups.js calls these: when something arrived, and to keep the key of a new group.
-window.appGroups = () => { if (state && view === 'groups' && !document.querySelector('dialog[open]')) { const y = scrollY; render(); scrollTo(0, y); } };
+window.appGroups = () => { if (state && (view === 'groups' || view === 'home' || (PLACE[view] && sub === 'overview')) && !document.querySelector('dialog[open]')) { const y = scrollY; render(); scrollTo(0, y); } };
 window.appKeep = (rec) => commit(() => state.groups.push(rec));
 document.addEventListener('input', (e) => { const f = e.target.form; if (f && f.querySelector('.split')) showParts(f); });
 document.addEventListener('change', (e) => { if (e.target.matches('[data-who]')) e.target.form.querySelector('.whonew').hidden = !!e.target.value; });
