@@ -194,6 +194,13 @@ svg .hit { fill: transparent; } svg .hit:hover { fill: var(--ink); fill-opacity:
 @media (max-width: 380px) { nav { padding-left: 2px; padding-right: 2px; } nav button { font-size: .75rem; } }
 main:focus-visible { outline: 0; }
 
+/* paying with two methods */
+.from > div { display: flex; gap: 10px; }
+.from > div > label { flex: 1; min-width: 0; }
+.from > div > .part { flex: 0 0 116px; }
+.from select { text-overflow: ellipsis; }
+.from label.check { margin: -8px 0 10px; }
+
 /* groups */
 .back { padding: 0; margin: -10px 0 4px; }
 .gap { margin-bottom: 14px; }

@@ -8,7 +8,7 @@ const looked = () => Core.analyse(state, look.place, look.span, Date.now(), look
 const signed = (n, p) => (n < 0 ? '−' : '') + money(Math.abs(n), p);
 const short = (n, p) => (n < 0 ? '−' : '') + new Intl.NumberFormat(style(p), { style: 'currency', currency: PLACE[p].currency, currencyDisplay: signStyle(), notation: Math.abs(n) >= 1e6 ? 'compact' : 'standard', maximumFractionDigits: Math.abs(n) >= 1e6 ? 1 : 0 }).format(Math.abs(n) / 100);
 const spotName = (s, long) => s.unit === 'year' ? s.from.slice(0, 4) : s.unit === 'week' ? (long ? `${nice(s.from, look.place)} to ${nice(s.to, look.place)}` : `${+s.from.slice(8)}–${+s.to.slice(8)}`) : local(s.from).toLocaleDateString('en-US', long ? { month: 'long', year: 'numeric' } : { month: 'short' });
-const sourceName = (id) => { const x = Core.byId(state, 'cards', id) || Core.byId(state, 'banks', id); return x ? x.name : 'Deleted account or card'; };
+const sourceName = (id) => { if (id === Core.OTHER) return 'Other'; const x = Core.byId(state, 'cards', id) || Core.byId(state, 'banks', id); return x ? x.name : 'Deleted account or card'; };
 const table = (cols, rows) => `<details class="numbers"><summary>Show the numbers</summary><div class="scroll"><table><thead><tr>${cols.map((c) => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c, i) => i ? `<td>${esc(c)}</td>` : `<th scope="row">${esc(c)}</th>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
 
 // Long tails fold into one last row, so every bar stays readable.

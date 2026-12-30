@@ -191,8 +191,11 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
      An expense or income with cardId happened on that card, so no account moves. It changes what is owed on the card,
      never the card's bill: that comes from the statement and changes only when a new one is entered or it is paid.
      Otherwise it belongs to account `bankId`, or to the country's main account when that is missing.
+     `bankId` OTHER is money that is in none of the accounts here: it pays, but no balance changes.
+     Something paid with two methods is two records; the second has the first's id plus '-b'.
      `places.list` holds the one or two countries in use. Records of any other country stay in the data, unseen, until it is chosen again.
      Money in `holds` sits in an account but is not the user's to spend, so no total includes it. */
+  const OTHER = 'other';
   const main = (place) => 'bank-' + place, cash = (place) => 'cash-' + place;
   const builtIn = (place) => [{ id: main(place), place, at: 0, name: 'Bank account', kind: 'bank', opening: 0 }, { id: cash(place), place, at: 0, name: 'Cash', kind: 'cash', opening: 0 }];
   const pref = (tz) => ({ horizon: '30', tz, remindAt: '09:00', budget: 0, at: 0 });
@@ -352,6 +355,14 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     const d = byId(s, 'debts', id);
     return d ? push(s, { place: d.place, type: d.dir === 'owe' ? 'out' : 'in', amount, category: d.dir === 'owe' ? 'Paid back' : 'Got back', note: d.person, date, debtId: id, role: 'pay', ...src }) : null;
   }
+  // Moves `amount` of the payment just recorded over to a second method. Paid bills and dates stay as they are.
+  function payRest(s, t, amount, src) {
+    const x = { ...t, id: t.id + '-b', amount }; t.amount -= amount;
+    delete x.bankId; delete x.cardDue; delete x.cardCurrent; if (x.type === 'expense') delete x.cardId;
+    s.tx.push(Object.assign(x, src)); return x;
+  }
+  // Both records of something paid with two methods, or just the one.
+  const partsOf = (s, id) => { const first = id.replace(/-b$/, ''), l = s.tx.filter((t) => t.id === first || t.id === first + '-b'); return l.length > 1 ? l.sort((a, b) => a.id.length - b.id.length) : s.tx.filter((t) => t.id === id); };
   // Held money leaves the account. It was never counted, so what is available stays the same.
   function giveHold(s, id, amount, date) {
     const h = byId(s, 'holds', id);
@@ -365,9 +376,9 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
 
   // Removing the latest payment makes that bill or card due again.
   function deleteTx(s, id) {
-    const t = byId(s, 'tx', id);
+    const parts = partsOf(s, id), t = parts[0];
     if (!t) return false;
-    s.tx = s.tx.filter((x) => x.id !== id && x.id !== id + '-f'); // with the charge paid on it
+    s.tx = s.tx.filter((x) => !parts.includes(x) && x.id !== t.id + '-f'); // with the charge paid on it
     const b = t.billId && byId(s, 'bills', t.billId), c = t.cardDue && byId(s, 'cards', t.cardId);
     if (b && (b.repeat === 'once' ? b.paid && b.due === t.billDue : b.due === nextDue(b, t.billDue))) { b.due = t.billDue; b.paid = false; return true; }
     if (c && !c.current && c.due === nextCardDue(c, t.cardDue)) { c.due = t.cardDue; c.current = Number.isInteger(t.cardCurrent) ? t.cardCurrent : null; return true; }
@@ -520,5 +531,5 @@ ZM,Zambia,ZMW,Africa/Lusaka`.split('\n').map((l) => { const [code, name, currenc
     return s;
   }
 
-  root.Core = { PLACES, choose, owing, REMIND, newId, isDate, addDays, addMonths, LISTS, ALL, monthEnd, todayIn, moment, parseAmount, blank, now, byId, main, cash, bankOf, plus, balance, free, heldIn, held, holdLeft, have, setBalance, giveHold, cardNow, onCard, paidOn, setCardBill, limits, analyse, cardOwed, debtLeft, settle, occurrences, summary, totals, month, payBill, payCard, payDebt, addDebt, deleteTx, reminders, stamp, revert, join, merge, clean };
+  root.Core = { PLACES, OTHER, payRest, partsOf, choose, owing, REMIND, newId, isDate, addDays, addMonths, LISTS, ALL, monthEnd, todayIn, moment, parseAmount, blank, now, byId, main, cash, bankOf, plus, balance, free, heldIn, held, holdLeft, have, setBalance, giveHold, cardNow, onCard, paidOn, setCardBill, limits, analyse, cardOwed, debtLeft, settle, occurrences, summary, totals, month, payBill, payCard, payDebt, addDebt, deleteTx, reminders, stamp, revert, join, merge, clean };
 })(typeof window === 'undefined' ? globalThis : window);

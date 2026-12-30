@@ -151,7 +151,7 @@ const newest = (list) => list.map((t, i) => [t, i]).sort((a, b) => a[0].date < b
 /* ---------- rows ---------- */
 const lines = (t) => [].concat(t).filter(Boolean).map((x) => `<span class="line">${esc(x)}</span>`).join('');
 const row = (act, id, name, small, amount, o = {}) => `<li><button class="open" data-act="${act}" data-id="${esc(id)}"><span class="name"><span>${esc(name)}</span><span class="small ${o.bad ? 'bad' : 'soft'}">${lines(small)}</span></span><span class="amt ${o.plus ? 'in' : ''}">${amount}</span></button>${o.pay ? `<button class="btn" data-act="${o.pay}" data-id="${esc(id)}" aria-label="${o.label || 'Pay'} ${esc(name)}">${o.label || 'Pay'}</button>` : ''}</li>`;
-const accountName = (id) => (Core.byId(state, 'banks', id) || { name: 'Deleted account' }).name;
+const accountName = (id) => id === Core.OTHER ? 'Other' : (Core.byId(state, 'banks', id) || { name: 'Deleted account' }).name;
 const txRow = (t) => {
   const card = Core.onCard(t) && Core.byId(state, 'cards', t.cardId), plus = Core.plus(t);
   const from = t.type === 'move' ? `${accountName(Core.bankOf(t))} to ${accountName(t.toId)}` : card ? `on ${card.name}` : Core.bankOf(t) ? accountName(Core.bankOf(t)) : '';
@@ -318,7 +318,7 @@ const screens = {
     <section class="card"><h2>Backup</h2><p class="soft">An encrypted file with all your accounts, cards, bills and loans. Opening it on another device can combine the two.</p>
       <div class="pair"><button class="btn main" data-act="export">Save backup</button><button class="btn" data-act="import">Open backup</button></div></section>
     <section class="card"><h2>Anonymous count</h2><p class="soft">${Count.on ? 'Once a month this device adds 1 to the total of devices using the app. No name, email, amount or ID is sent.' : 'Off. This device is not counted.'}</p><button class="btn wide" data-act="count">${Count.on ? 'Turn off' : 'Turn on'}</button></section>
-    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.6${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
+    <section class="card"><h2>Start over</h2><p class="soft">Removes everything from this device.</p><button class="btn danger" data-act="reset">Erase everything</button></section><p class="soft small">Version 4.7${canUpdate() ? '. New versions arrive by themselves. <button class="link" data-act="update-look">Check now</button>' : ''}${phone ? '. <a href="privacy.html">Privacy policy</a>' : ''}</p>`;
   }
 };
 const secretField = (label, name, auto) => `<label>${label}<input type="password" name="${name}" autocomplete="${auto}" maxlength="200"></label>`;
@@ -457,15 +457,45 @@ const check = (label, name, on) => `<label class="check"><input type="checkbox" 
 const remindField = (on) => `<fieldset class="chips"><legend>Remind me before the due date</legend><div>${Core.REMIND.map((n) => `<label><input type="checkbox" name="remind" value="${n}"${on.includes(n) ? ' checked' : ''}><span>${n ? n + (n > 1 ? ' days' : ' day') : 'Same day'}</span></label>`).join('')}</div></fieldset>`;
 const del = (act, id, label = 'Delete') => `<p></p><button type="button" class="btn danger wide" data-act="${act}" data-id="${esc(id)}">${label}</button>`;
 // Picks an account, or a card where that makes sense. The one used last for the same thing comes first.
-const srcField = (label, name, place, sel, cards) => {
-  const banks = state.banks.filter((b) => b.place === place).map((b) => ['b:' + b.id, `${b.name} (${money(Core.free(state, b), place)} available)`]), known = [...banks, ...(cards ? state.cards.filter((c) => c.place === place).map((c) => ['c:' + c.id, c.name]) : [])];
+const OTHER = 'b:' + Core.OTHER;
+const srcField = (label, name, place, sel, cards, other) => {
+  const banks = state.banks.filter((b) => b.place === place).map((b) => ['b:' + b.id, `${b.name} (${money(Core.free(state, b), place)} available)`]), known = [...banks, ...(cards ? state.cards.filter((c) => c.place === place).map((c) => ['c:' + c.id, c.name]) : []), ...(other ? [[OTHER, 'Other']] : [])];
   if (sel && !known.some((k) => k[0] === sel)) known.push([sel, 'Deleted account or card']);
   return select(label, name, pairs(known, sel));
 };
 const srcOf = (t) => Core.onCard(t) ? 'c:' + t.cardId : 'b:' + Core.bankOf(t);
-const lastSrc = (place, type) => { const t = newest(state.tx.filter((x) => x.place === place && x.type === type && (type === 'expense' || !x.cardId)))[0], src = t && srcOf(t); return src && get(src[0] === 'c' ? 'cards' : 'banks', src.slice(2)) ? src : 'b:' + Core.main(place); };
+const lastSrc = (place, type) => { const t = newest(state.tx.filter((x) => x.place === place && x.type === type && (type === 'expense' || !x.cardId) && srcOf(x) !== OTHER))[0], src = t && srcOf(t); return src && get(src[0] === 'c' ? 'cards' : 'banks', src.slice(2)) ? src : 'b:' + Core.main(place); };
 const readSrc = (v) => v[0] === 'c' ? { cardId: v.slice(2) } : { bankId: v.slice(2) };
-const srcName = (v) => (get(v[0] === 'c' ? 'cards' : 'banks', v.slice(2)) || { name: 'Deleted account or card' }).name;
+const srcName = (v) => v === OTHER ? 'Other' : (get(v[0] === 'c' ? 'cards' : 'banks', v.slice(2)) || { name: 'Deleted account or card' }).name;
+/* Where a payment comes from, with a tick to use two methods. Each then shows its own amount, and typing one fills in the other.
+   `payTotal` reads the open form: [the whole amount or null, the charge on top, which the first method pays]. */
+let payTotal = () => [null, 0];
+const typedTotal = (form) => [Core.parseAmount(form.amount.value || ''), 0];
+const payFrom = (label, place, sel, cards) => {
+  const part = (n, name) => `<label class="part"${n === 1 ? ' hidden' : ''}>Amount<input type="text" name="${name}" inputmode="decimal" autocomplete="off" placeholder="0"></label>`;
+  return `<div class="from"><div>${srcField(label, 'src', place, sel, cards, true)}${part(1, 'part1')}</div><div class="second" hidden>${srcField('And', 'src2', place, sel === OTHER ? 'b:' + Core.main(place) : OTHER, cards, true)}${part(2, 'part2')}</div>${check('Use two methods', 'two', false)}</div>`;
+};
+function fillParts(form, by) {
+  const f = form.elements, [total, fee] = payTotal(form), rest = (v) => { const n = Core.parseAmount(v); return n === null || total === null || n > total ? '' : plain(total - n); };
+  if (by === f.two) { form.querySelector('.from .part').hidden = form.querySelector('.second').hidden = !f.two.checked; form.dataset.typed = ''; }
+  if (!f.two.checked) return;
+  if (by === f.part1 || by === f.part2) form.dataset.typed = by.name;
+  if (form.dataset.typed === 'part2') { f.part1.value = rest(f.part2.value); return; }
+  // Until an amount is typed, the first method gives all it has and the second the rest.
+  if (!form.dataset.typed) { const b = f.src.value[0] === 'b' && get('banks', f.src.value.slice(2)), n = b ? Core.free(state, b) - fee : 0; f.part1.value = total && n > 0 && n < total ? plain(n) : ''; }
+  f.part2.value = rest(f.part1.value);
+  if (by === f.two && !f.part1.value) f.part1.focus();
+}
+// One or two of [method, amount], adding up to the whole amount.
+function readFrom(d, amount, place) {
+  if (!d.two) return [[d.src, amount]];
+  if (d.src === d.src2) throw new Error('Choose two different methods');
+  const list = [[d.src, Core.parseAmount(d.part1)], [d.src2, Core.parseAmount(d.part2)]];
+  if (!list[0][1] || !list[1][1] || list[0][1] + list[1][1] !== amount) throw new Error(`Enter both amounts. Together they must be ${money(amount, place)}.`);
+  return list;
+}
+const fromRows = (from, label, place) => from.length > 1 ? from.map(([v, n], i) => [i ? 'And' : label, `${srcName(v)}, ${money(n, place)}`]) : [[label, srcName(from[0][0])]];
+const splitPay = (t, from) => { if (t && from[1]) Core.payRest(state, t, from[1][1], readSrc(from[1][0])); return t; };
 // Said after a spend or income, so it is clear where the money moved.
 const movedNote = (t) => { if (Core.onCard(t)) return `Saved under ${srcName(srcOf(t))}. Its bill stays the same.`; const b = get('banks', Core.bankOf(t)); return b ? `Saved. ${b.name}: ${money(Core.free(state, b), b.place)} available` : 'Saved'; };
 // A category list with a last choice for typing your own. Own ones used before are offered again.
@@ -497,19 +527,23 @@ function txForm(type, t, from) {
   if (type === 'move') { moveForm(t); return; }
   const p = t ? t.place : country(), fixed = type === 'out' || type === 'in', plain2 = fixed || type === 'have', list = type === 'income' ? INCOME : EXPENSE, used = usedCategories(p, type);
   const label = type === 'expense' ? 'Paid from' : type === 'out' ? 'Paid from' : 'Goes into';
+  const parts = t ? Core.partsOf(state, t.id) : [], other = parts.find((x) => x.id !== t.id), whole = parts.reduce((n, x) => n + x.amount, 0), pay = type === 'expense' && !t;
+  payTotal = typedTotal;
   sheet(fixed ? t.category : `${t ? 'Edit' : 'Add'} ${TITLES[type]}`,
+    (other ? `<p class="soft">Part of ${money(whole, p)} paid with two methods. The other ${money(other.amount, p)}: ${esc(srcName(srcOf(other)))}.</p>` : '') +
     (type === 'have' ? '<p class="soft">Adds to what is available. It is not counted as income.</p>' : '') + amountField(`Amount (${PLACE[p].currency})`, t ? plain(t.amount) : '') +
-    (plain2 ? '' : categoryField('Category', list, used, t ? t.category : from && type === 'income' ? 'Refund' : '')) + (t && t.holdId ? '' : srcField(label, 'src', p, t ? srcOf(t) : from || lastSrc(p, type), type === 'expense' || type === 'income')) +
+    (plain2 ? '' : categoryField('Category', list, used, t ? t.category : from && type === 'income' ? 'Refund' : '')) + (t && t.holdId ? '' : pay ? payFrom(label, p, from || lastSrc(p, type), true) : srcField(label, 'src', p, t ? srcOf(t) : from || lastSrc(p, type), type === 'expense' || type === 'income', type === 'expense' || fixed)) +
     (fixed ? '' : text('Note (optional)', 'note', t ? t.note : '', '', 80)) + dateField('Date', t ? t.date : today(p), today(p)),
     (d) => {
       const v = { amount: readAmount(d.amount), date: readDate(d.date, p, true), ...(!fixed && { category: type === 'have' ? 'Already had' : readCategory(d, [...list, ...used]), note: d.note.trim() }) };
       const hold = t && t.holdId && get('holds', t.holdId); if (hold && v.amount > Core.holdLeft(state, hold) + t.amount) throw new Error('That is more than was on hold');
+      const paid = pay ? readFrom(d, v.amount, p) : [[d.src, v.amount]];
       let x; const run = () => commit(() => {
         x = t ? update('tx', t.id, v) : { id: Core.newId(), place: p, type, ...v };
         if (d.src) { delete x.bankId; if (!fixed) delete x.cardId; Object.assign(x, readSrc(d.src)); }
-        if (!t) state.tx.push(x);
+        if (!t) splitPay(state.tx[state.tx.push(x) - 1], paid);
       }, () => movedNote(x), true);
-      return t ? run : sure(`Add this ${TITLES[type]}?`, [['Amount', money(v.amount, p)], ['Category', type !== 'have' && v.category], [label, srcName(d.src)], ['Note', v.note], ['Date', nice(v.date, p)]], 'Add', run);
+      return t ? run : sure(`Add this ${TITLES[type]}?`, [['Amount', money(v.amount, p)], ['Category', type !== 'have' && v.category], ...fromRows(paid, label, p), ['Note', v.note], ['Date', nice(v.date, p)]], 'Add', run);
     }, 'Save', t ? del('del-tx', t.id) : '');
 }
 function moveForm(t) {
@@ -681,8 +715,9 @@ function pinForm() {
 }
 const record = '<p class="soft">This only records it. No money is sent.</p>';
 function payBillForm(b) {
-  sheet(`Pay ${b.name}`, record + amountField('Amount paid', plain(b.amount)) + srcField('Paid from', 'src', b.place, lastSrc(b.place, 'expense'), true) + dateField('Paid on', today(b.place), today(b.place)),
-    (d) => { const a = readAmount(d.amount), on = readDate(d.date, b.place, true); return sure('Mark as paid?', [['Bill', b.name], ['Amount', money(a, b.place)], ['Paid from', srcName(d.src)], ['Paid on', nice(on, b.place)]], 'Mark as paid', () => commit(() => Core.payBill(state, b.id, a, on, readSrc(d.src)), `${b.name} marked as paid`, true)); }, 'Mark as paid');
+  payTotal = typedTotal;
+  sheet(`Pay ${b.name}`, record + amountField('Amount paid', plain(b.amount)) + payFrom('Paid from', b.place, lastSrc(b.place, 'expense'), true) + dateField('Paid on', today(b.place), today(b.place)),
+    (d) => { const a = readAmount(d.amount), on = readDate(d.date, b.place, true), from = readFrom(d, a, b.place); return sure('Mark as paid?', [['Bill', b.name], ['Amount', money(a, b.place)], ...fromRows(from, 'Paid from', b.place), ['Paid on', nice(on, b.place)]], 'Mark as paid', () => commit(() => splitPay(Core.payBill(state, b.id, a, on, readSrc(d.src)), from), `${b.name} marked as paid`, true)); }, 'Mark as paid');
 }
 // A choice that shows one more field when its last option is picked.
 const more = (label, name, list, field) => `<label>${label}<select name="${name}" data-more="${list[list.length - 1][0]}">${pairs(list)}</select></label><div data-extra="${name}"${list.length > 1 ? ' hidden' : ''}>${field}</div>`;
@@ -690,18 +725,20 @@ function payCardForm(c) {
   const p = c.place, left = Core.cardNow(state, c), all = Core.cardOwed(state, c);
   const how = [...(left > 0 ? [['full', `Full bill, ${money(left, p)}`]] : []), ...(all > left ? [['all', `Everything on the card, ${money(all, p)}`]] : []), ['part', left > 0 ? 'Part of it' : 'Another amount']];
   const fees = [['0', 'No charge'], ...[150, 500].filter((n) => n % 100 === 0 || cents(p)).map((n) => [String(n), money(n, p)]), ['own', 'Another amount']];
+  payTotal = (f) => [f.how.value === 'full' ? left : f.how.value === 'all' ? all : typedTotal(f)[0], f.fee.value === 'own' ? Core.parseAmount(f.charge.value) || 0 : +f.fee.value];
   sheet(`Pay ${c.name}`, record + `<p>${left > 0 ? `Bill to pay: ${money(left, p)}. ${dueText(c.due, p)}. If you pay part, the rest stays due.` : 'There is no bill now. A payment lowers what you owe on the card.'}</p>` + more('How much are you paying?', 'how', how, amountField(`Amount paid (${PLACE[p].currency})`)) +
-    srcField('Paid from', 'src', p, 'b:' + Core.main(p)) + more('Charge for this payment', 'fee', fees, amountField(`Charge (${PLACE[p].currency})`, '', 'charge', false)) + dateField('Paid on', today(p), today(p)),
+    payFrom('Paid from', p, 'b:' + Core.main(p)) + more('Charge for this payment', 'fee', fees, amountField(`Charge (${PLACE[p].currency})`, '', 'charge', false)) + dateField('Paid on', today(p), today(p)),
     (d) => {
-      const a = d.how === 'full' ? left : d.how === 'all' ? all : readAmount(d.amount), fee = d.fee === 'own' ? readAmount(d.charge) : +d.fee, on = readDate(d.date, p, true), rest = Math.max(0, left - a);
-      return sure('Record this payment?', [['Card', c.name], ['Paid to the card', money(a, p)], ['Charge', fee && money(fee, p)], [`Taken from ${srcName(d.src)}`, money(a + fee, p)], ['Paid on', nice(on, p)], ['Left on this bill', left > 0 && (rest ? money(rest, p) : 'Nothing')]], 'Record',
-        () => commit(() => Core.payCard(state, c.id, a, on, readSrc(d.src), fee), left > 0 ? (rest ? `Recorded. ${money(rest, p)} left on this bill` : `${c.name} bill paid`) : `${c.name} payment recorded`, true));
+      const a = d.how === 'full' ? left : d.how === 'all' ? all : readAmount(d.amount), fee = d.fee === 'own' ? readAmount(d.charge) : +d.fee, on = readDate(d.date, p, true), rest = Math.max(0, left - a), from = readFrom(d, a, p);
+      return sure('Record this payment?', [['Card', c.name], ['Paid to the card', money(a, p)], ['Charge', fee && money(fee, p)], ...from.map(([v, n], i) => [`From ${srcName(v)}`, money(n + (i ? 0 : fee), p)]), ['Paid on', nice(on, p)], ['Left on this bill', left > 0 && (rest ? money(rest, p) : 'Nothing')]], 'Record',
+        () => commit(() => splitPay(Core.payCard(state, c.id, a, on, readSrc(d.src), fee), from), left > 0 ? (rest ? `Recorded. ${money(rest, p)} left on this bill` : `${c.name} bill paid`) : `${c.name} payment recorded`, true));
     }, 'Record payment');
 }
 function payDebtForm(x) {
   const left = Core.debtLeft(state, x), owe = x.dir === 'owe';
-  sheet(owe ? `Pay ${x.person}` : `Got back from ${x.person}`, record + amountField('Amount', plain(left)) + srcField(owe ? 'Paid from' : 'Goes into', 'src', x.place, 'b:' + Core.main(x.place)) + dateField('Date', today(x.place), today(x.place)),
-    (d) => { const a = readAmount(d.amount), on = readDate(d.date, x.place, true); if (a > left) throw new Error(`Only ${money(left, x.place)} is left`); return sure('Record this?', [[owe ? 'Paid to' : 'Got back from', x.person], ['Amount', money(a, x.place)], [owe ? 'Paid from' : 'Goes into', srcName(d.src)], ['Date', nice(on, x.place)]], 'Record', () => commit(() => Core.payDebt(state, x.id, a, on, readSrc(d.src)), 'Recorded', true)); }, 'Record');
+  payTotal = typedTotal;
+  sheet(owe ? `Pay ${x.person}` : `Got back from ${x.person}`, record + amountField('Amount', plain(left)) + payFrom(owe ? 'Paid from' : 'Goes into', x.place, 'b:' + Core.main(x.place)) + dateField('Date', today(x.place), today(x.place)),
+    (d) => { const a = readAmount(d.amount), on = readDate(d.date, x.place, true); if (a > left) throw new Error(`Only ${money(left, x.place)} is left`); const from = readFrom(d, a, x.place); return sure('Record this?', [[owe ? 'Paid to' : 'Got back from', x.person], ['Amount', money(a, x.place)], ...fromRows(from, owe ? 'Paid from' : 'Goes into', x.place), ['Date', nice(on, x.place)]], 'Record', () => commit(() => splitPay(Core.payDebt(state, x.id, a, on, readSrc(d.src)), from), 'Recorded', true)); }, 'Record');
 }
 
 /* ---------- backup ---------- */
@@ -790,7 +827,7 @@ const actions = {
   'open-card': (_, id) => { sub = 'cards'; cardOn = id; render(); scrollTo(0, 0); }, 'card-bill': (_, id) => cardBillForm(get('cards', id)), 'card-add': (v, id) => txForm(v, null, 'c:' + id),
   'edit-card': (_, id) => cardForm(get('cards', id)), 'edit-debt': (_, id) => { const x = get('debts', id); debtForm(x.dir, x); },
   'pay-bill': (_, id) => payBillForm(get('bills', id)), 'pay-card': (_, id) => payCardForm(get('cards', id)), 'pay-debt': (_, id) => payDebtForm(get('debts', id)),
-  'del-tx': async (_, id) => { const t = get('tx', id); if (!t || !await ask('Delete this?', [['What', t.note || t.category], ['Amount', money(t.amount, t.place)], ['Date', nice(t.date, t.place)]], 'Delete', true) || !state) return; closeSheet(); let again; commit(() => { again = Core.deleteTx(state, id); }, () => again ? 'Deleted. It is due again.' : 'Deleted', true); },
+  'del-tx': async (_, id) => { const t = get('tx', id); if (!t || !await ask('Delete this?', [['What', t.note || t.category], ['Amount', money(Core.partsOf(state, id).reduce((n, x) => n + x.amount, 0), t.place)], ['Date', nice(t.date, t.place)]], 'Delete', true, Core.partsOf(state, id).length > 1 ? 'This was paid with two methods. Both parts are deleted.' : '') || !state) return; closeSheet(); let again; commit(() => { again = Core.deleteTx(state, id); }, () => again ? 'Deleted. It is due again.' : 'Deleted', true); },
   'del-bill': remove('bills', 'Bill deleted. Past payments are kept.'), 'del-card': remove('cards', 'Card deleted. Past spends and payments are kept.'), 'del-debt': remove('debts', 'Deleted. Past payments are kept.'),
   replace: async () => { if (!await ask('Replace everything here?', [], 'Replace', true, 'What is on this device now is swapped for the backup.') || !state) return; closeSheet(); commit(() => { const { gone, groups } = state; state = incoming; state.gone = { ...gone, ...state.gone }; state.groups = [...groups, ...state.groups.filter((g) => !groups.some((x) => x.id === g.id) && !(g.id in gone))]; }, 'Replaced with the backup', true); go(root()); getRate(); Groups.all(); },
   horizon: (v) => commit(() => { state.prefs[country()].horizon = v; }), filter: (v) => { filter = v; render(); },
@@ -804,12 +841,14 @@ document.addEventListener('click', (e) => {
   else if (e.target === $('#sheet') && e.clientY < $('#sheet').getBoundingClientRect().top) closeSheet();
 });
 document.addEventListener('change', (e) => {
+  if (e.target.form && e.target.form.querySelector('.from') && e.target.type !== 'text') fillParts(e.target.form, e.target);
   if (e.target.matches('[data-own]')) { const own = e.target.form.querySelector('.own'); own.hidden = e.target.value !== OWN; if (!own.hidden) own.querySelector('input').focus(); return; }
   if (e.target.matches('[data-more]')) { const x = e.target.form.querySelector(`[data-extra="${e.target.name}"]`); x.hidden = e.target.value !== e.target.dataset.more; if (!x.hidden) x.querySelector('input').focus(); return; }
   const { pref, place } = e.target.dataset; if (!pref || !e.target.value) return;
   commit(() => { state.prefs[place][pref] = e.target.value; }, 'Saved', true);
 });
 document.addEventListener('input', (e) => {
+  if (e.target.type === 'text' && e.target.form && e.target.form.querySelector('.from')) fillParts(e.target.form, e.target);
   if (e.target.matches('[data-find]')) { find = e.target.value; $('#found').innerHTML = found(); }
   if (e.target.matches('#pin-unlock .pin') && e.target.value.length === 4) e.target.form.requestSubmit();
 });
